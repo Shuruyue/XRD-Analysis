@@ -320,3 +320,21 @@ def test_single_profile_on_stripped_data_is_not_a_fallback():
         ValidityFlag.VALID,
         ValidityFlag.UNRELIABLE,
     ]
+
+
+@pytest.mark.parametrize("min_r2, method", [(0.8, "pseudo_voigt"), (0.95, "half_max")])
+def test_single_profile_fallback_obeys_the_r2_cutoff(min_r2, method):
+    """The single-profile fallback uses the configured R² cutoff, not a fixed 0.8.
+
+    A peak with a shoulder 0.45° away fits one profile with R² ≈ 0.88.
+    """
+    from xrd_analysis.analysis.peak_finder import find_peak_in_range
+
+    x = np.arange(40.0, 47.0, 0.02)
+    y = TrueVoigt.profile(x, 43.3, 1000.0, 0.05, 0.05) + TrueVoigt.profile(
+        x, 43.75, 350.0, 0.05, 0.05
+    )
+    peak = find_peak_in_range(
+        x, y, 43.316, window=1.5, use_doublet_fitting=False, min_fit_r_squared=min_r2
+    )
+    assert peak.fit_method == method
