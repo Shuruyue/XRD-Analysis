@@ -25,6 +25,7 @@ from _script_utils import (
 )
 
 from xrd_analysis.analysis.pipeline import load_bruker_txt, parse_filename
+from xrd_analysis.core.constants import KA2_KA1_RATIO
 from xrd_analysis.fitting.peak_fitter import fit_peak_with_diagnosis
 from xrd_analysis.fitting.pseudo_voigt import tch_components_from_eta
 from xrd_analysis.methods.texture import analyze_texture
@@ -100,8 +101,13 @@ def generate_texture_plots(
                 amp = fit_res["amplitude"]
                 fwhm = fit_res["fwhm"]
                 eta = fit_res["eta"]
-                area_ka1 = calculate_area(amp, fwhm, eta)
-                intensities_area[hkl] = area_ka1 * 1.5  # Kalpha total (Ka1 + Ka2)
+                area = calculate_area(amp, fwhm, eta)
+                if fit_res.get("method") == "doublet-true-voigt":
+                    # Kα1 area of the doublet fit -> Kα1 + Kα2 total
+                    area *= 1.0 + KA2_KA1_RATIO
+                # otherwise a single profile was fitted to the raw Kα1 + Kα2 pair, and
+                # its area is the total already
+                intensities_area[hkl] = area
             except Exception as exc:
                 print(f"  Skip peak {sample_name} {hkl}: {exc}")
 

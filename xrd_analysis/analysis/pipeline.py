@@ -17,7 +17,7 @@ from typing import Dict, List, Tuple
 
 import numpy as np
 
-from xrd_analysis.core.constants import CU_KA1
+from xrd_analysis.core.constants import CU_KA1, KA2_KA1_RATIO
 from xrd_analysis.core.copper_crystal import CU_JCPDS_EXTENDED
 from xrd_analysis.methods.defect_analysis import (
     AnnealingState,
@@ -37,6 +37,11 @@ from xrd_analysis.methods.texture import (
     TextureAnalyzer,
 )
 from xrd_analysis.preprocessing.pipeline import PreprocessingPipeline
+
+# Fits of one profile per reflection (fallbacks of the Kα doublet fit, or the only
+# fit when doublet fitting is off): on data that still contain Kα2 they span the
+# Kα1 + Kα2 pair
+SINGLE_PROFILE_FITS = ("true-voigt-enhanced", "pseudo_voigt")
 
 logger = logging.getLogger(__name__)
 
@@ -300,7 +305,9 @@ class XRDAnalysisPipeline:
                 eta_instrumental=0.0,  # Assume Gaussian instrument (Caglioti standard)
                 fwhm_gaussian_error=peak.fwhm_gaussian_error,
             )
-            self._flag_fallback_fit(result, peak.fit_method)
+            self._flag_fallback_fit(
+                result, peak.fit_method, ka2_in_data=not self.kalpha_strip_active
+            )
             scherrer_results.append(result)
 
         # Average over peaks with a usable size (VALID or WARNING, finite)
@@ -314,15 +321,21 @@ class XRDAnalysisPipeline:
         return scherrer_results, avg_size
 
     @staticmethod
-    def _flag_fallback_fit(result: ScherrerResult, fit_method: str) -> None:
+    def _flag_fallback_fit(
+        result: ScherrerResult, fit_method: str, ka2_in_data: bool = True
+    ) -> None:
         """Downgrade the validity flag when the width did not come from a doublet fit.
 
         A single-profile fit of a Kα1 + Kα2 pair includes the Kα2 splitting in the
-        width (size too small, more so at high angle): WARNING. A width read off the
+        width (size too small, more so at high angle): WARNING. When Kα2 was stripped
+        before the fit (ka2_in_data False: doublet fitting off, Kα2 stripping on), a
+        single profile is the right model and nothing is flagged. A width read off the
         data at half maximum (no fit converged) is not a measurement the instrument
         correction can work with: UNRELIABLE, so it stays out of the average.
         """
-        if fit_method in ("true-voigt-enhanced", "pseudo_voigt"):
+        if fit_method in SINGLE_PROFILE_FITS:
+            if not ka2_in_data:
+                return
             note = f"width from a single-profile fit ({fit_method}), Kα2 not separated"
             if result.validity_flag == ValidityFlag.VALID:
                 result.validity_flag = ValidityFlag.WARNING
@@ -336,6 +349,29 @@ class XRDAnalysisPipeline:
         result.warning_message = (
             f"{result.warning_message}; {note}" if result.warning_message else note
         )
+
+    def _texture_areas(self, peaks) -> dict[tuple[int, int, int], float]:
+        """Integrated areas on one footing (the Kα1 area) for the texture coefficients.
+
+        The doublet fit gives the Kα1 area. A single profile fitted to data that still
+        contain Kα2 spans the Kα1 + Kα2 pair, (1 + R) times the Kα1 area, so it is
+        scaled down by that factor. This is close while the pair is unresolved; where
+        it is resolved a single profile covers less of Kα2 (noise-free Cu doublets:
+        scaled area 0 %, −6 % and −16 % off the doublet fit's at 43°, 74° and 95°),
+        against +54 %, +44 % and +29 % unscaled. A half-maximum fallback integrates the
+        whole search window (background residue and neighbouring intensity included);
+        it is left out, as it is left out of the size average.
+        """
+        ka2_in_data = not self.kalpha_strip_active
+        areas: dict[tuple[int, int, int], float] = {}
+        for p in peaks:
+            if p.fit_method == "half_max":
+                continue
+            area = p.area
+            if ka2_in_data and p.fit_method in SINGLE_PROFILE_FITS:
+                area /= 1.0 + KA2_KA1_RATIO
+            areas[p.hkl] = area
+        return areas
 
     def _run_defect_analysis(self, peaks):
         """Run defect and lattice analysis. Returns (stacking_fault, lattice)."""
@@ -429,9 +465,9 @@ class XRDAnalysisPipeline:
             result.peaks
         )
 
-        # Step 4: Texture analysis (the analyzer expects integrated areas)
-        areas = {p.hkl: p.area for p in result.peaks}
-        result.texture_result = self.texture.analyze(areas)
+        # Step 4: Texture analysis (the analyzer expects integrated areas, all on the
+        # same footing)
+        result.texture_result = self.texture.analyze(self._texture_areas(result.peaks))
 
         # Step 5: Defect analysis
         result.stacking_fault, result.lattice_result = self._run_defect_analysis(
