@@ -219,3 +219,31 @@ def test_ka2_stripper_is_recursive():
     total = ka1 + 0.5 * TrueVoigt.profile(x, c2, 1000.0, 0.04, 0.05)
     _, stripped = Ka2Stripper().strip(x, total)
     assert np.max(np.abs(stripped - ka1)) < 5.0  # was 139 (non-recursive)
+
+
+@pytest.mark.parametrize("step", [0.01, 0.05, 0.2])
+def test_ka2_stripper_inverts_its_model_on_coarse_scans(step):
+    """Stripping inverts I = I₁ + R·I₁(2θ − Δ) exactly, also for a step > Δ.
+
+    At 43° the Kα shift is about 0.11°, so a 0.2° step puts the Kα₁ position
+    between i − 1 and i itself; interpolating towards the unstripped point
+    there over-subtracted.
+    """
+    x = np.arange(40.0, 48.0, step)
+    ka1 = TrueVoigt.profile(x, 43.316, 1000.0, 0.15, 0.1) + 20.0
+    shifted = np.array([calculate_ka2_position(t) for t in x])
+    # Kα₁ position whose Kα₂ falls on each grid point, by bisection on the
+    # monotonic Kα₁ -> Kα₂ map
+    lo, hi = x - 1.0, x.copy()
+    for _ in range(60):
+        mid = 0.5 * (lo + hi)
+        above = np.array([calculate_ka2_position(t) for t in mid]) > x
+        hi = np.where(above, mid, hi)
+        lo = np.where(above, lo, mid)
+    ka1_pos = 0.5 * (lo + hi)
+    assert np.all(shifted > x)
+    in_range = ka1_pos >= x[0]
+    observed = ka1 + 0.5 * np.where(in_range, np.interp(ka1_pos, x, ka1), 0.0)
+
+    _, stripped = Ka2Stripper(intensity_ratio=0.5).strip(x, observed)
+    np.testing.assert_allclose(stripped, ka1, rtol=1e-9, atol=1e-9)
