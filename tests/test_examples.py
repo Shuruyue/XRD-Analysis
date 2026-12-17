@@ -88,7 +88,13 @@ def test_analysis_finds_all_peaks_at_their_positions(quick_start):
     for r in results:
         hkl = tuple(int(ch) for ch in r["hkl"].strip("()"))
         assert r["two_theta"] == pytest.approx(CU_JCPDS_EXTENDED[hkl]["two_theta"], abs=0.01)
-        assert r["validity_flag"] == "VALID"
+        # The weak (222) peak may come out WARNING (fitted Gaussian part below the
+        # instrument's); a WARNING must say why.
+        assert r["validity_flag"] in ("VALID", "WARNING")
+        assert (r["validity_flag"] == "VALID") == (r["warning_message"] == "")
+    for p in analysis["peaks"]:
+        assert p["fit_method"] == "doublet-true-voigt"
+        assert p["r_squared"] > 0.99
 
 
 def test_analysis_recovers_crystallite_size(quick_start):

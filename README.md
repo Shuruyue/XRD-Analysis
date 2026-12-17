@@ -27,10 +27,10 @@ Default constants and examples in this repository target Cu scans, but the workf
 ### Core Features
 
 - **True Voigt + Kα doublet fitting**: each reflection is fitted as a Kα1 + Kα2 pair; Kα2 is tied to Kα1 by the Bragg shift and an intensity ratio of 0.5
-- **Pseudo-Voigt fallback**: used only when the doublet fit does not converge
+- **Fallbacks**: when the doublet fit does not converge, a single Voigt or pseudo-Voigt profile is fitted (its width includes the Kα2 splitting, so the size is flagged `WARNING`); when no fit converges, the width is read at half maximum and the size is flagged `UNRELIABLE`. `fit_method` in the JSON output says which fit was used
 - **Double-correction guard**: when doublet fitting is on, Kα2 pre-stripping is turned off, so Kα2 is not removed twice
 - **Caglioti instrument correction**: instrument width as a function of angle, calibrated from a LaB6 (NIST SRM 660c) scan
-- **Validity flags**: sizes outside 2–200 nm, and peaks less than 1.2 times wider than the instrument, are flagged; a peak no wider than the instrument gives no size (NaN, `null` in the JSON output) rather than a number
+- **Validity flags**: sizes outside 2–200 nm, and peaks less than 1.2 times wider than the instrument, are flagged; a peak no wider than the instrument gives no size (NaN, `null` in the JSON output) rather than a number. `warning_message` in the JSON output gives the reason for every flag other than `VALID`
 
 ---
 
@@ -61,7 +61,8 @@ xrd-analysis analyze examples/cu_synthetic.txt --calibration outputs/calibration
 The two patterns in [`examples/`](examples/) are simulated by `scripts/make_example_data.py`, not measured, so the right answer is known: a LaB6 standard with instrument broadening only, and Cu with 40 nm cube-shaped crystallites and no microstrain on the same instrument (Kα1 + Kα2, exact Voigt profiles, Poisson noise).
 
 - The calibration reproduces the instrument width within 1 % over the LaB6 range (21–76°).
-- The analysis finds all five Cu peaks within 0.002° of their positions and returns **37.3 nm** (34.7–38.5 nm per peak) for the true 40 nm. Most of the 7 % shortfall comes from the default preprocessing: Savitzky–Golay smoothing over 11 points (0.22°) widens the peaks by a few percent, and the global background fit takes area from the weak (222) peak. With `smoothing` and `background` disabled in the config the result is 39.3 nm.
+- The analysis finds all five Cu peaks within 0.002° of their positions and returns **38.2 nm** (37.4–38.7 nm per peak) for the true 40 nm. Most of the 4.5 % shortfall comes from the default preprocessing: Savitzky–Golay smoothing over 11 points (0.22°) widens the peaks by about 3 %, and the global background fit takes a little more. With `smoothing` and `background` disabled in the config the result is 39.6 nm.
+- The weak (222) peak is flagged `WARNING`: its fitted Gaussian part comes out narrower than the instrument's, which a convolution cannot produce, so the correction sets the Gaussian part to the instrument width (see Instrument correction below).
 
 `xrd-analysis analyze` writes:
 
@@ -89,7 +90,7 @@ python scripts/calibrate_instrument.py path/to/lab6_scan.txt -o outputs/calibrat
 pytest                                                                 # unit tests and the example run above
 python scripts/verify_physics.py                                       # 2θ positions from Bragg's law
 python scripts/verify_angle_accuracy.py examples/cu_synthetic.txt      # fitted peak positions vs reference
-python scripts/verify_background_correction.py examples/cu_synthetic.txt
+python scripts/verify_background_correction.py examples/cu_synthetic.txt # background diagnostics (no pass/fail)
 python scripts/verify_web_page.py                                      # page JavaScript vs package (needs Node.js)
 ```
 
@@ -139,6 +140,10 @@ FWHM_inst² = U · tan²θ + V · tanθ + W
 ### Instrument correction
 
 The fitted width is split into Gaussian and Lorentzian parts (Thompson–Cox–Hastings); the instrument is removed from each part (quadratically from the Gaussian, linearly from the Lorentzian) and the sample width is recombined (Olivero–Longbothum). When the observed peak is no wider than the instrument, no sample width is left and the result is NaN.
+
+- The instrument profile is taken as Gaussian: the calibration stores only its FWHM (Caglioti U, V, W), so a Lorentzian part of the instrument profile would be counted as sample broadening.
+- On weak or noisy peaks the fit can put part of the instrument's Gaussian width into the Lorentzian part, so the fitted Gaussian part is narrower than the instrument's. The total FWHM is still well determined, so the correction keeps it and sets the Gaussian part to the instrument width; the peak is flagged `WARNING` when the fitted Gaussian part was more than 10 % narrower than the instrument's.
+- `calibrate` fits the standard scan as it is, while `analyze` smooths the sample scan first (if `smoothing` is enabled), so the instrument width is subtracted from slightly widened peaks.
 
 ### Scherrer Equation
 

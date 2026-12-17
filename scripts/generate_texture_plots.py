@@ -7,6 +7,7 @@ import argparse
 import sys
 from pathlib import Path
 
+import numpy as np
 from scipy.special import voigt_profile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -25,7 +26,7 @@ from _script_utils import (
 
 from xrd_analysis.analysis.pipeline import load_bruker_txt, parse_filename
 from xrd_analysis.fitting.peak_fitter import fit_peak_with_diagnosis
-from xrd_analysis.fitting.pseudo_voigt import TrueVoigt
+from xrd_analysis.fitting.pseudo_voigt import tch_components_from_eta
 from xrd_analysis.methods.texture import analyze_texture
 from xrd_analysis.visualization.texture_plots import (
     plot_tc_evolution,
@@ -40,8 +41,10 @@ TARGET_PEAKS = {
 
 
 def calculate_area(amplitude: float, fwhm: float, eta: float) -> float:
-    """Calculate integrated area from fitted peak parameters."""
-    sigma, gamma = TrueVoigt.params_from_fwhm(fwhm, eta)
+    """Integrated area of the fitted Voigt from its peak height, FWHM and TCH η."""
+    fwhm_g, fwhm_l = tch_components_from_eta(fwhm, eta)
+    sigma = fwhm_g / (2.0 * np.sqrt(2.0 * np.log(2.0)))
+    gamma = fwhm_l / 2.0
     v_max = voigt_profile(0, sigma, gamma)
     if v_max <= 0:
         return 0.0
@@ -64,9 +67,6 @@ def generate_texture_plots(
 
     ensure_dir(output_dir)
 
-    for file in output_dir.glob("*.png"):
-        file.unlink()
-
     files = sorted(data_dir.glob("*.txt"))
     print(f"Found {len(files)} samples in {data_dir}")
     if not files:
@@ -74,9 +74,12 @@ def generate_texture_plots(
 
     results_summary: list[dict] = []
     for idx, filepath in enumerate(files, 1):
-        two_theta, intensity = load_bruker_txt(str(filepath))
         file_info = parse_filename(str(filepath))
         sample_name = filepath.stem
+        if file_info["concentration_ml"] is None or file_info["time_hours"] is None:
+            print(f"  [SKIP] {sample_name}: no concentration or time in the file name")
+            continue
+        two_theta, intensity = load_bruker_txt(str(filepath))
 
         intensities_area: dict[tuple[int, int, int], float] = {}
         for hkl, center in TARGET_PEAKS.items():
@@ -111,8 +114,8 @@ def generate_texture_plots(
         tc_result = analyze_texture(intensities_area, use_area=True)
         result_entry = {
             "name": sample_name,
-            "concentration": file_info.get("concentration_ml", 0.0),
-            "time": file_info.get("time_hours", 0.0),
+            "concentration": file_info["concentration_ml"],
+            "time": file_info["time_hours"],
             "tc_values": {_hkl_label(k): v for k, v in tc_result.tc_values.items()},
             "dominant": (
                 _hkl_label(tc_result.dominant_hkl) if tc_result.dominant_hkl else "None"

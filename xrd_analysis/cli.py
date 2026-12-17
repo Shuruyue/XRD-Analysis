@@ -284,6 +284,18 @@ def _apply_calibration(config, calibration_path: Path) -> None:
     config.caglioti_w = float(caglioti["W"])
 
 
+def _instrument_is_placeholder(config) -> bool:
+    """True when U, V, W are still the AnalysisConfig placeholder (nothing calibrated)."""
+    from xrd_analysis.analysis.pipeline import AnalysisConfig
+
+    default = AnalysisConfig()
+    return (config.caglioti_u, config.caglioti_v, config.caglioti_w) == (
+        default.caglioti_u,
+        default.caglioti_v,
+        default.caglioti_w,
+    )
+
+
 def _collect_input_files(input_path: Path, batch: bool) -> list[Path]:
     """Resolve analyze input into concrete files."""
     input_str = str(input_path)
@@ -318,6 +330,13 @@ def _run_analyze(args) -> int:
         print(
             f"Instrument calibration from {calibration}: U = {config.caglioti_u:.6g}, "
             f"V = {config.caglioti_v:.6g}, W = {config.caglioti_w:.6g}"
+        )
+    elif _instrument_is_placeholder(config):
+        print(
+            "Warning: no instrument calibration (no --calibration, and instrument.caglioti "
+            "in the config is empty). Using the placeholder U = 0, V = 0, W = 0.003 deg^2 "
+            "(FWHM 0.055 deg); the sizes are only as good as that guess. Run "
+            "'xrd-analysis calibrate' on a LaB6 or Si scan first."
         )
 
     print(f"Analyzing: {args.input}")
@@ -573,7 +592,11 @@ def _serialize_pipeline_result(result) -> dict:
                 "intensity": _safe_float(p.intensity),
                 "fwhm": _safe_float(p.fwhm),
                 "area": _safe_float(p.area, 0.0),
-                "eta": _safe_float(p.eta, 0.5),
+                "eta": _safe_float(p.eta),
+                "fit_method": p.fit_method,
+                "r_squared": _safe_float(p.r_squared),
+                "fwhm_error": _safe_float(p.fwhm_error),
+                "center_error": _safe_float(p.center_error),
             }
         )
 
@@ -594,6 +617,7 @@ def _serialize_pipeline_result(result) -> dict:
                     else str(s.validity_flag)
                 ),
                 "is_reliable": s.is_reliable,
+                "warning_message": s.warning_message,
             }
         )
 

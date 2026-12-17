@@ -22,7 +22,11 @@ from scipy.optimize import least_squares
 
 from xrd_analysis.core.constants import CU_KA1, CU_KA2, KA2_KA1_RATIO
 
-from .pseudo_voigt import TrueVoigt
+from .pseudo_voigt import (
+    TrueVoigt,
+    tch_fwhm_eta_from_voigt,
+    tch_fwhm_eta_uncertainty,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -114,57 +118,49 @@ class Ka2Stripper:
     def strip(
         self, two_theta: np.ndarray, intensity: np.ndarray, smooth_sigma: float = 0.0
     ) -> tuple[np.ndarray, np.ndarray]:
-        """Strip Kα₂ from spectrum using Rachinger correction.
+        """Strip Kα₂ from spectrum using the Rachinger (1948) correction.
 
-        Algorithm:
-        1. For each point at 2θ, find the Kα₁ position that would produce Kα₂ here
-        2. Subtract intensity_ratio × I(Kα₁ position)
+        Algorithm (recursive, from low to high angle):
+            I₁(2θ) = I(2θ) − R · I₁(2θ − Δ(2θ))
+        where 2θ − Δ is the Kα₁ position whose Kα₂ falls at 2θ and R the
+        Kα₂/Kα₁ ratio. The Kα₁ intensity is taken from the already stripped
+        values: subtracting R · I instead (the observed intensity) would also
+        remove the Kα₂ of that point and leave a −R² ghost at +2Δ.
 
         Args:
-            two_theta: 2θ array (degrees)
+            two_theta: 2θ array (degrees), increasing
             intensity: Intensity array
-            smooth_sigma: Gaussian smoothing sigma (0 = no smoothing)
+            smooth_sigma: Gaussian smoothing sigma in points applied to the
+                input before stripping (0 = no smoothing)
 
         Returns:
             (two_theta, stripped_intensity) tuple
 
         """
-        stripped = np.copy(intensity).astype(float)
-
-        # Apply optional smoothing first
+        base = np.asarray(intensity, dtype=float)
         if smooth_sigma > 0:
-            intensity_smooth = gaussian_filter1d(intensity, smooth_sigma)
-        else:
-            intensity_smooth = intensity
+            base = gaussian_filter1d(base, smooth_sigma)
+        stripped = base.copy()
 
-        # Process from high to low angles (Kα₂ appears at higher angles)
-        for i in range(len(two_theta) - 1, -1, -1):
-            theta_ka2 = two_theta[i]
+        # Kα₂ lies at higher angle than its Kα₁, so the Kα₁ point needed at
+        # index i is below it and already stripped when i increases
+        for i in range(len(two_theta)):
+            theta_ka1 = theta2_from_wavelength_shift(two_theta[i], CU_KA2, CU_KA1)
+            if theta_ka1 < two_theta[0]:
+                continue  # its Kα₁ lies below the measured range
 
-            # Calculate where the corresponding Kα₁ would be
-            # Kα₂ is at higher angle than Kα₁
-            theta_ka1 = theta2_from_wavelength_shift(theta_ka2, CU_KA2, CU_KA1)
+            idx = int(np.searchsorted(two_theta, theta_ka1))
+            if idx == 0:
+                ka1_intensity = stripped[0]
+            else:
+                x1, x2 = two_theta[idx - 1], two_theta[idx]
+                y1 = stripped[idx - 1]
+                # The point at idx is stripped already unless it is i itself
+                y2 = stripped[idx] if idx < i else base[idx]
+                frac = (theta_ka1 - x1) / (x2 - x1) if x2 != x1 else 0.0
+                ka1_intensity = y1 + (y2 - y1) * frac
 
-            # Find the index of Kα₁ position
-            idx_ka1 = int(np.searchsorted(two_theta, theta_ka1))
-
-            if 0 <= idx_ka1 < len(two_theta):
-                # Interpolate intensity at Kα₁ position
-                if idx_ka1 > 0 and idx_ka1 < len(two_theta):
-                    # Linear interpolation
-                    x1, x2 = two_theta[idx_ka1 - 1], two_theta[idx_ka1]
-                    y1, y2 = intensity_smooth[idx_ka1 - 1], intensity_smooth[idx_ka1]
-                    if x2 != x1:
-                        ka1_intensity = y1 + (y2 - y1) * (theta_ka1 - x1) / (x2 - x1)
-                    else:
-                        ka1_intensity = y1
-                else:
-                    ka1_intensity = intensity_smooth[
-                        max(0, min(idx_ka1, len(intensity_smooth) - 1))
-                    ]
-
-                # Subtract Kα₂ contribution
-                stripped[i] -= self.intensity_ratio * ka1_intensity
+            stripped[i] -= self.intensity_ratio * ka1_intensity
 
         # Ensure non-negative
         stripped = np.maximum(stripped, 0)
@@ -380,21 +376,20 @@ class DoubletFitter:
 
                         center_ka2 = calculate_ka2_position(center_val)
 
-                        # Convert back to standard reporting metrics
-                        # FWHM total
-                        fwhm_total = TrueVoigt.fwhm_from_params(sigma_val, gamma_val)
-
-                        # Effective Eta: fL / FWHM_total (Standard approximation)
-                        # fL = 2 * gamma
-                        fwhm_lorentzian = 2.0 * gamma_val
-                        eta_eff = (
-                            fwhm_lorentzian / fwhm_total if fwhm_total > 0 else 0.5
+                        # Total FWHM and the TCH pseudo-Voigt η of the fitted Voigt.
+                        # η must be the TCH mixing parameter (not f_L / FWHM): the
+                        # Scherrer instrument correction inverts it with
+                        # tch_components_from_eta() to split the peak into its
+                        # Gaussian and Lorentzian parts again.
+                        fwhm_total, eta_eff = tch_fwhm_eta_from_voigt(
+                            sigma_val, gamma_val
                         )
 
-                        # Calculate standard errors from Jacobian
-                        fwhm_err = 0.0
-                        center_err = 0.0
-                        eta_err = 0.0
+                        # Standard errors from the Jacobian; NaN when not available
+                        # (never a made-up placeholder)
+                        fwhm_err = float("nan")
+                        center_err = float("nan")
+                        eta_err = float("nan")
 
                         try:
                             jac = result.jac
@@ -402,54 +397,16 @@ class DoubletFitter:
                             pcov = s_sq * np.linalg.inv(jac.T @ jac)
                             perr = np.sqrt(np.diag(pcov))
 
-                            center_err = perr[0]
-                            sigma_err = perr[2]
-                            gamma_err = perr[3]
-
-                            # Proper error propagation for FWHM via Jacobian
-                            # FWHM = TCH(fG, fL) where fG = 2σ√(2ln2), fL = 2γ
-                            # ∂FWHM/∂σ = (∂FWHM/∂fG) × (∂fG/∂σ)
-                            # ∂FWHM/∂γ = (∂FWHM/∂fL) × (∂fL/∂γ)
-                            fG = 2.0 * sigma_val * np.sqrt(2.0 * np.log(2.0))
-                            fL = 2.0 * gamma_val
-                            eps = 1e-8 * max(fwhm_total, 1e-6)
-
-                            from .pseudo_voigt import tch_fwhm_from_components
-
-                            # Numerical partial derivatives of TCH
-                            dfwhm_dfG = (
-                                tch_fwhm_from_components(fG + eps, fL)
-                                - tch_fwhm_from_components(fG - eps, fL)
-                            ) / (2.0 * eps)
-                            dfwhm_dfL = (
-                                tch_fwhm_from_components(fG, fL + eps)
-                                - tch_fwhm_from_components(fG, fL - eps)
-                            ) / (2.0 * eps)
-
-                            # Chain rule: ∂fG/∂σ = 2√(2ln2), ∂fL/∂γ = 2
-                            dfG_dsigma = 2.0 * np.sqrt(2.0 * np.log(2.0))
-                            dfL_dgamma = 2.0
-
-                            # Quadrature error propagation (assuming σ,γ uncorrelated)
-                            fwhm_err = np.sqrt(
-                                (dfwhm_dfG * dfG_dsigma * sigma_err) ** 2
-                                + (dfwhm_dfL * dfL_dgamma * gamma_err) ** 2
+                            center_err = float(perr[0])
+                            # FWHM and η depend on σ and γ, which are strongly
+                            # anti-correlated in a Voigt fit: propagate with the
+                            # full covariance of (σ, γ)
+                            fwhm_err, eta_err = tch_fwhm_eta_uncertainty(
+                                sigma_val, gamma_val, pcov[2:4, 2:4]
                             )
 
-                            # Eta = fL / fwhm_total; propagate via quotient rule
-                            if fwhm_total > 1e-10:
-                                fL_err = dfL_dgamma * gamma_err
-                                eta_err = abs(eta_eff) * np.sqrt(
-                                    (fL_err / max(fL, 1e-10)) ** 2
-                                    + (fwhm_err / fwhm_total) ** 2
-                                )
-                            else:
-                                eta_err = 0.01
-
                         except (np.linalg.LinAlgError, ValueError):
-                            fwhm_err = fwhm_total * 0.05
-                            center_err = 0.001
-                            eta_err = 0.05
+                            pass
 
                         best_result = DoubletFitResult(
                             center_ka1=center_val,

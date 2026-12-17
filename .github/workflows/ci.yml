@@ -6,15 +6,20 @@ on:
   pull_request:
     branches: [master, main]
 
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        python-version: ["3.10", "3.11", "3.12"]
+        python-version: ["3.10", "3.11", "3.12", "3.13"]
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Set up Python ${{ matrix.python-version }}
         uses: actions/setup-python@v5
@@ -59,7 +64,7 @@ jobs:
           lines_covered = root.get("lines-covered", "?")
           lines_valid = root.get("lines-valid", "?")
 
-          summary = f"""## Performance Metrics — Python ${{ matrix.python-version }}
+          summary = f"""## Test coverage — Python ${{ matrix.python-version }}
 
           | Metric | Value |
           |--------|-------|

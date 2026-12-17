@@ -134,19 +134,24 @@ class TestElasticAnisotropy:
     """Tests for direction-dependent elastic moduli."""
 
     def test_youngs_modulus_111(self):
-        """TC-007: E<111> should be 191 GPa."""
-        E = get_youngs_modulus(1, 1, 1)
-        assert E == 191.0
+        """TC-007: E<111> should be 191.1 GPa (C11, C12, C44 of Ledbetter & Naimon)."""
+        assert get_youngs_modulus(1, 1, 1) == 191.1
+        assert get_youngs_modulus(2, 2, 2) == 191.1
 
     def test_youngs_modulus_200(self):
-        """E<100> should be 66 GPa (softest)."""
+        """E<100> should be 66.7 GPa (softest)."""
         E = get_youngs_modulus(2, 0, 0)
-        assert E == 66.0
+        assert E == 66.7
 
     def test_youngs_modulus_220(self):
-        """E<110> should be 130 GPa."""
+        """E<110> should be 130.3 GPa."""
         E = get_youngs_modulus(2, 2, 0)
-        assert E == 130.0
+        assert E == 130.3
+
+    def test_youngs_modulus_311(self):
+        """E<311> is 96.2 GPa (Γ = 19/121), not the <110> value."""
+        E = get_youngs_modulus(3, 1, 1)
+        assert E == 96.2
 
     def test_anisotropy_ratio(self):
         """Anisotropy ratio E_111/E_100 should be ~3."""

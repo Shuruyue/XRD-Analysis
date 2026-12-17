@@ -237,6 +237,7 @@ class XRDAnalysisPipeline:
                 use_doublet_fitting=self.config.use_doublet_fitting,
                 doublet_max_iterations=self.config.doublet_max_iterations,
                 min_fit_r_squared=self.config.min_fit_r_squared,
+                min_intensity=self.config.min_intensity,
             )
             if peak:
                 peak.hkl = hkl
@@ -294,9 +295,11 @@ class XRDAnalysisPipeline:
                 # via Caglioti U, V, W when available.
                 fwhm_instrumental=None,
                 hkl=peak.hkl,
-                eta_observed=peak.eta,
+                # No profile shape (half-maximum fallback): quadratic subtraction
+                eta_observed=peak.eta if np.isfinite(peak.eta) else None,
                 eta_instrumental=0.0,  # Assume Gaussian instrument (Caglioti standard)
             )
+            self._flag_fallback_fit(result, peak.fit_method)
             scherrer_results.append(result)
 
         # Average over peaks with a usable size (VALID or WARNING, finite)
@@ -309,6 +312,30 @@ class XRDAnalysisPipeline:
         avg_size = float(np.mean(valid_sizes)) if valid_sizes else None
         return scherrer_results, avg_size
 
+    @staticmethod
+    def _flag_fallback_fit(result: ScherrerResult, fit_method: str) -> None:
+        """Downgrade the validity flag when the width did not come from a doublet fit.
+
+        A single-profile fit of a Kα1 + Kα2 pair includes the Kα2 splitting in the
+        width (size too small, more so at high angle): WARNING. A width read off the
+        data at half maximum (no fit converged) is not a measurement the instrument
+        correction can work with: UNRELIABLE, so it stays out of the average.
+        """
+        if fit_method in ("true-voigt-enhanced", "pseudo_voigt"):
+            note = f"width from a single-profile fit ({fit_method}), Kα2 not separated"
+            if result.validity_flag == ValidityFlag.VALID:
+                result.validity_flag = ValidityFlag.WARNING
+        elif fit_method == "half_max":
+            note = "no profile fit converged; width read at half maximum"
+            if result.validity_flag in (ValidityFlag.VALID, ValidityFlag.WARNING):
+                result.validity_flag = ValidityFlag.UNRELIABLE
+            result.is_reliable = False
+        else:
+            return
+        result.warning_message = (
+            f"{result.warning_message}; {note}" if result.warning_message else note
+        )
+
     def _run_defect_analysis(self, peaks):
         """Run defect and lattice analysis. Returns (stacking_fault, lattice)."""
         # Stacking fault
@@ -319,9 +346,11 @@ class XRDAnalysisPipeline:
         if peak_111 and peak_200:
             sf_result = self.sf_analyzer.analyze(peak_111.two_theta, peak_200.two_theta)
 
-        # Lattice constant (prefer high-angle peaks)
+        # Lattice constant: prefer the highest-angle strong peak, (311), then (220)
+        # (Δa/a = −cotθ Δθ, so the same position error matters less at high angle)
+        by_hkl = {p.hkl: p for p in peaks}
         high_angle_peak = next(
-            (p for p in peaks if p.hkl in [(3, 1, 1), (2, 2, 0)]),
+            (by_hkl[hkl] for hkl in ((3, 1, 1), (2, 2, 0)) if hkl in by_hkl),
             peaks[-1] if peaks else None,
         )
         lattice_result = None
@@ -399,9 +428,9 @@ class XRDAnalysisPipeline:
             result.peaks
         )
 
-        # Step 4: Texture analysis
-        intensities = {p.hkl: p.intensity for p in result.peaks}
-        result.texture_result = self.texture.analyze(intensities)
+        # Step 4: Texture analysis (the analyzer expects integrated areas)
+        areas = {p.hkl: p.area for p in result.peaks}
+        result.texture_result = self.texture.analyze(areas)
 
         # Step 5: Defect analysis
         result.stacking_fault, result.lattice_result = self._run_defect_analysis(

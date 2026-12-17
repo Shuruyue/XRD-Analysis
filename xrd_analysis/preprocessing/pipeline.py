@@ -351,13 +351,20 @@ def should_apply_kalpha_stripping(
 def get_kalpha_shift_table() -> dict[int, float]:
     """Return reference table of Kα1-Kα2 angular shifts.
 
+    Computed from Bragg's law with the package's Cu Kα1 and Kα2 wavelengths
+    (Δ2θ ≈ 2 tanθ Δλ/λ: 0.104° at 40°, 0.164° at 60°, 0.239° at 80°,
+    0.340° at 100°).
+
     Returns:
-        Dictionary mapping 2θ (degrees) to Δ2θ (degrees)
+        Dictionary mapping 2θ (degrees) to Δ2θ (degrees), rounded to 0.001°
 
     """
-    return {
-        40: 0.05,
-        60: 0.10,
-        80: 0.20,
-        100: 0.40,
-    }
+    from xrd_analysis.core.constants import CU_KA1, CU_KA2
+
+    table = {}
+    for two_theta in (40, 60, 80, 100):
+        sin_ka2 = np.sin(np.radians(two_theta / 2.0)) * CU_KA2 / CU_KA1
+        table[two_theta] = round(
+            float(2.0 * np.degrees(np.arcsin(sin_ka2)) - two_theta), 3
+        )
+    return table

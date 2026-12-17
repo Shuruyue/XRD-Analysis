@@ -29,8 +29,9 @@ class KalphaStripper:
         """Initialize Kα2 stripper.
 
         Args:
-            wavelength_ka2: Kα2 wavelength in Å (default: Cu Kα2)
-            ka2_ratio: I(Kα2) / I(Kα1) ratio (default: 0.5)
+            ka1_lambda: Kα1 wavelength in Å (default: Cu Kα1)
+            ka2_lambda: Kα2 wavelength in Å (default: Cu Kα2)
+            ka_ratio: I(Kα2) / I(Kα1) ratio (default: 0.5)
 
         """
         self.wavelength_ka1 = ka1_lambda

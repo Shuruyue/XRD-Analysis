@@ -34,18 +34,18 @@ def calculate_pv_area(amplitude: float, fwhm: float, eta: float) -> float:
     For a Pseudo-Voigt PV(x) = A × [η × L(x) + (1-η) × G(x)]
 
     Where:
-    - L(x) = normalized Lorentzian
-    - G(x) = normalized Gaussian
+    - L(x) = Lorentzian with peak height 1
+    - G(x) = Gaussian with peak height 1
 
     The integral is:
     ∫ PV(x) dx = A × [η × ∫L(x)dx + (1-η) × ∫G(x)dx]
 
-    For normalized profiles with FWHM:
+    For unit-height profiles with the same FWHM:
     - ∫ L(x) dx = π × FWHM / 2  (Lorentzian integral)
-    - ∫ G(x) dx = FWHM × √(π/ln2)  (Gaussian integral)
+    - ∫ G(x) dx = ½ × FWHM × √(π/ln2)  (Gaussian integral)
 
     Therefore:
-    Area = A × FWHM × [η × (π/2) + (1-η) × √(π/ln2)]
+    Area = A × FWHM × [η × (π/2) + (1-η) × ½√(π/ln2)]
 
     Example:
     -------
@@ -64,7 +64,6 @@ def calculate_pv_area(amplitude: float, fwhm: float, eta: float) -> float:
     lorentzian_factor = np.pi / 2  # = 1.5707963...
 
     # Gaussian Area = FWHM * 0.5 * sqrt(pi/ln2)
-    # Original code was missing 0.5 factor
     gaussian_factor = 0.5 * np.sqrt(np.pi / np.log(2))  # = 1.064467...
 
     # Weighted average of integration factors

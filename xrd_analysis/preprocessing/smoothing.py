@@ -9,8 +9,11 @@ from scipy.signal import savgol_filter
 class SavitzkyGolayFilter:
     """Savitzky-Golay filter for XRD data smoothing.
 
-    This filter preserves peak characteristics (position, height, width)
-    while removing high-frequency noise.
+    Removes high-frequency noise while keeping peak positions. Heights and widths
+    are kept only approximately: a window that spans a sizeable part of the FWHM
+    lowers and widens the peak (11 points at 0.02° steps widen a 0.22° Cu peak by
+    about 3 %, which reads as a smaller crystallite size). Disable smoothing in the
+    config, or keep the window well below the narrowest FWHM, for size analysis.
 
     Recommended parameters:
     - window_size: 5-15 points (must be odd)

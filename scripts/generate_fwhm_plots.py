@@ -22,8 +22,6 @@ def generate_fwhm_plots(data_dir: Path, output_dir: Path) -> int:
         raise FileNotFoundError(f"Data directory not found: {data_dir}")
 
     ensure_dir(output_dir)
-    for file in output_dir.glob("*.png"):
-        file.unlink()
 
     data_files = sorted(data_dir.glob("*.txt"))
     print(f"Found {len(data_files)} data files in {data_dir}")
@@ -33,10 +31,15 @@ def generate_fwhm_plots(data_dir: Path, output_dir: Path) -> int:
     results = batch_analyze([str(f) for f in data_files])
     plot_data = []
     for result in results:
+        if result.leveler_concentration is None or result.sample_age_hours is None:
+            print(
+                f"  [SKIP] {result.sample_name}: no concentration or time in the file name"
+            )
+            continue
         sample = {
             "name": result.sample_name,
-            "concentration": result.leveler_concentration or 0.0,
-            "time": result.sample_age_hours or 0.0,
+            "concentration": result.leveler_concentration,
+            "time": result.sample_age_hours,
             "peaks": [],
         }
         for peak in result.peaks:
@@ -45,7 +48,8 @@ def generate_fwhm_plots(data_dir: Path, output_dir: Path) -> int:
                 {
                     "hkl": hkl_str,
                     "fwhm": peak.fwhm,
-                    "fwhm_error": 0.01,
+                    # standard error of the fit; NaN (no bar) when not available
+                    "fwhm_error": peak.fwhm_error,
                 }
             )
         plot_data.append(sample)

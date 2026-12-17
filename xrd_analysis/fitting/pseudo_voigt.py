@@ -1,10 +1,8 @@
 """Pseudo-Voigt Function Module.
 =============================================
 Implements the Pseudo-Voigt profile function for XRD peak fitting.
-XRDVoigt
 
 Also includes True Voigt profile using scipy.special.voigt_profile.
-scipy.special.voigt_profileVoigt
 """
 
 from dataclasses import dataclass
@@ -428,3 +426,65 @@ def tch_components_from_eta(fwhm_total: float, eta: float) -> tuple[float, float
 
     fG = (fG_lo + fG_hi) / 2.0
     return fG, fL
+
+
+def tch_fwhm_eta_from_voigt(sigma: float, gamma: float) -> tuple[float, float]:
+    """Total FWHM and TCH mixing parameter η of a Voigt profile V(x; σ, γ).
+
+    The η returned is the Thompson-Cox-Hastings pseudo-Voigt η of the profile
+    (η = 1.36603 r − 0.47719 r² + 0.11116 r³ with r = f_L / f), which is what
+    tch_components_from_eta() inverts. It is not the ratio r = f_L / f itself:
+    passing r where η is expected moves width from the Lorentzian part to the
+    Gaussian part when the instrument correction splits the peak again, and the
+    crystallite size then comes out too small (about 10 % at 150 nm on a
+    laboratory instrument).
+
+    Args:
+        sigma: Gaussian standard deviation of the Voigt profile
+        gamma: Lorentzian half width at half maximum of the Voigt profile
+
+    Returns:
+        (fwhm_total, eta)
+
+    """
+    fG = 2.0 * sigma * np.sqrt(2.0 * np.log(2.0))
+    fL = 2.0 * gamma
+    return tch_eta_from_components(fG, fL)
+
+
+def tch_fwhm_eta_uncertainty(
+    sigma: float, gamma: float, cov_sigma_gamma: np.ndarray
+) -> tuple[float, float]:
+    """Standard errors of (FWHM, η) of a Voigt profile from the covariance of (σ, γ).
+
+    Linear error propagation with the full 2×2 covariance matrix, so the strong
+    anti-correlation of σ and γ in a Voigt fit is kept (the total FWHM is much
+    better determined than σ or γ alone).
+
+    Args:
+        sigma: Fitted σ
+        gamma: Fitted γ
+        cov_sigma_gamma: 2×2 covariance matrix of (σ, γ)
+
+    Returns:
+        (fwhm_error, eta_error); NaN when the covariance is not finite
+
+    """
+    cov = np.asarray(cov_sigma_gamma, dtype=float)
+    if cov.shape != (2, 2) or not np.all(np.isfinite(cov)):
+        return float("nan"), float("nan")
+
+    def _central(i: int) -> np.ndarray:
+        x = np.array([sigma, gamma], dtype=float)
+        h = 1e-6 * max(abs(x[i]), 1e-6)
+        up, down = x.copy(), x.copy()
+        up[i] += h
+        down[i] = max(down[i] - h, 0.0)
+        f_up = np.array(tch_fwhm_eta_from_voigt(*up))
+        f_down = np.array(tch_fwhm_eta_from_voigt(*down))
+        return (f_up - f_down) / (up[i] - down[i])
+
+    jac = np.column_stack([_central(0), _central(1)])  # rows: FWHM, η
+    var = np.einsum("ij,jk,ik->i", jac, cov, jac)
+    err = np.sqrt(np.maximum(var, 0.0))
+    return float(err[0]), float(err[1])

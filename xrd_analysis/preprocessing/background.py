@@ -1,5 +1,6 @@
 """Background Subtraction Module.
-Implements Sonneveld-Visser and Chebyshev polynomial methods.
+Implements Chebyshev polynomial, SNIP, ALS and a second-derivative method
+(selected as "sonneveld_visser").
 """
 
 import numpy as np
@@ -11,10 +12,12 @@ from scipy.sparse.linalg import spsolve
 class BackgroundSubtractor:
     """Background subtraction for XRD data.
 
-    Three methods available:
-    1. Sonneveld-Visser: Second derivative method
+    Methods available:
+    1. "sonneveld_visser": second-derivative threshold (see the method's
+       docstring; not the Sonneveld & Visser 1975 algorithm)
     2. Chebyshev: Polynomial fitting to peak-free regions
     3. SNIP: Statistics-sensitive Non-linear Iterative Peak-clipping
+    4. ALS: asymmetric least squares
 
     Reference (SNIP):
         Ryan, C. G., et al. (1988). NIM-B 34, 396-402.
@@ -103,9 +106,15 @@ class BackgroundSubtractor:
     def _sonneveld_visser_background(
         self, two_theta: np.ndarray, intensity: np.ndarray
     ) -> tuple[np.ndarray, np.ndarray]:
-        """Sonneveld-Visser second derivative method.
+        """Second-derivative background (method name "sonneveld_visser").
 
-        Uses second derivative to identify background regions.
+        Points where the smoothed second derivative is close to zero are taken
+        as background and interpolated linearly. Despite the name this is not the
+        Sonneveld & Visser (1975, J. Appl. Cryst. 8, 1-7) algorithm, which
+        iteratively replaces each point by the mean of its neighbours when that
+        mean is lower. The second derivative is also near zero at the inflection
+        points on peak flanks, so this method can put background points inside
+        broad peaks; prefer "chebyshev" (default) or "snip".
         """
         # Compute smoothed second derivative
         window = min(21, len(intensity) // 10)

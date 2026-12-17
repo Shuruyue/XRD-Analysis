@@ -65,6 +65,12 @@ def process_raw_files(
     for idx, filepath in enumerate(files, 1):
         try:
             file_info = parse_filename(str(filepath))
+            if file_info["concentration_ml"] is None or file_info["time_hours"] is None:
+                logger.info(
+                    "  [SKIP] %s: no concentration or time in the file name",
+                    filepath.name,
+                )
+                continue
             two_theta, intensity = load_bruker_txt(str(filepath))
 
             fitted_peaks: dict[tuple[int, int, int], dict] = {}
@@ -87,8 +93,8 @@ def process_raw_files(
                 continue
 
             sample_entry = {
-                "concentration": file_info.get("concentration_ml", 0.0),
-                "time": file_info.get("time_hours", 0.0),
+                "concentration": file_info["concentration_ml"],
+                "time": file_info["time_hours"],
                 "sample_name": filepath.stem,
                 "high_quality": True,
                 "stacking_fault": None,
@@ -162,9 +168,6 @@ def main() -> int:
     plots_dir = resolve_path(root_dir, args.output_dir or default_output)
     assert plots_dir is not None
     ensure_dir(plots_dir)
-
-    for old in plots_dir.glob("*.png"):
-        old.unlink()
 
     print("=" * 60)
     print("Generating Defect Analysis Plots")

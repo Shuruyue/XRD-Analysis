@@ -64,14 +64,16 @@ def generate_sample_fitting_plot(
     # Parse filename
     file_info = parse_filename(str(filepath))
     sample_name = filepath.stem
-    conc = file_info.get("concentration_ml", 0)
-    time_h = file_info.get("time_hours", 0)
+    conc = file_info["concentration_ml"]
+    time_h = file_info["time_hours"]
+    conc_str = f"{conc:.1f} mL/1.5L" if conc is not None else "unknown"
+    time_str = f"{time_h:g} h" if time_h is not None else "unknown"
 
     # Create figure with 3 subplots using xrd_analysis style
     fig, axes = plt.subplots(1, 3, figsize=(15, 5))
     fig.suptitle(
         f"Peak Fitting Diagnosis: {sample_name}\n"
-        f"(Leveler: {conc:.1f} mL/1.5L, Annealing Time: {time_h:.0f}h)",
+        f"(Leveler: {conc_str}, Annealing Time: {time_str})",
         fontsize=14,
         fontweight="bold",
     )

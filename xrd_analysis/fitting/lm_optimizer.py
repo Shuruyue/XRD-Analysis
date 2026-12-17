@@ -1,7 +1,6 @@
 """Levenberg-Marquardt Optimizer Module.
 ==================================================
 Implements non-linear least squares fitting for XRD peaks.
-XRD
 """
 
 import logging
@@ -10,7 +9,12 @@ from dataclasses import dataclass
 import numpy as np
 from scipy.optimize import curve_fit
 
-from .pseudo_voigt import PseudoVoigt, PseudoVoigtParams, TrueVoigt
+from .pseudo_voigt import (
+    PseudoVoigt,
+    PseudoVoigtParams,
+    TrueVoigt,
+    tch_fwhm_eta_from_voigt,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -20,7 +24,6 @@ class FitResult:
     """Result of peak fitting.
 
     Enhanced with R_wp quality metric, integrated area, and hkl assignment.
-    R_wphkl
     """
 
     params: PseudoVoigtParams
@@ -337,13 +340,9 @@ class LMOptimizer:
             ss_tot = np.sum((intensity - np.mean(intensity)) ** 2)
             r_sq = 1 - (chi_sq / ss_tot) if ss_tot > 0 else 0
 
-            # Calculate total FWHM from sigma and gamma
-            fwhm_total = TrueVoigt.fwhm_from_params(popt[2], popt[3])
-
-            # Calculate eta equivalent (Lorentzian fraction)
-            fG = 2.0 * popt[2] * np.sqrt(2.0 * np.log(2.0))
-            fL = 2.0 * popt[3]
-            eta_equiv = fL / (fG + fL) if (fG + fL) > 0 else 0.5
+            # Total FWHM and the TCH pseudo-Voigt η of the fitted Voigt (the η that
+            # ScherrerCalculator expects; f_L / (f_G + f_L) is a different quantity)
+            fwhm_total, eta_equiv = tch_fwhm_eta_from_voigt(popt[2], popt[3])
 
             # Store as PseudoVoigtParams for compatibility
             params = PseudoVoigtParams(
