@@ -67,8 +67,9 @@ def _fit_peak_pseudo_voigt(
     peak_theta: float,
     peak_int: float,
     initial_fwhm: float,
+    min_r_squared: float = 0.80,
 ) -> tuple[bool, float, float, float, float, float, float]:
-    """Try Pseudo-Voigt fitting.
+    """Try Pseudo-Voigt fitting; a fit with R² at or below min_r_squared fails.
 
     Returns (success, theta, intensity, fwhm, eta, area, r_squared).
     """
@@ -83,7 +84,7 @@ def _fit_peak_pseudo_voigt(
             theta_range, int_range, initial_guess=initial_guess
         )
 
-        if fit_result.success and fit_result.r_squared > 0.8:
+        if fit_result.success and fit_result.r_squared > min_r_squared:
             fitted_curve = PseudoVoigt.profile(
                 theta_range,
                 fit_result.params.center,
@@ -140,7 +141,8 @@ def find_peak_in_range(
         window: Search window (degrees)
         use_doublet_fitting: If True, use DoubletFitter (recommended)
         doublet_max_iterations: Max iterations for doublet optimizer
-        min_fit_r_squared: Minimum accepted fit R²
+        min_fit_r_squared: Minimum accepted fit R², for the doublet fit and the
+            single-profile fallbacks alike
         min_intensity: Highest point in the window below which no peak is
             reported (counts)
 
@@ -213,7 +215,7 @@ def find_peak_in_range(
     # Fallback: single pseudo-Voigt profile (no Kα2 term, so with a Kα1 + Kα2 pair
     # the width includes the splitting; fit_method records it)
     success, fit_theta, fit_int, fwhm, eta, area, r_squared = _fit_peak_pseudo_voigt(
-        theta_range, int_range, peak_theta, peak_int, initial_fwhm
+        theta_range, int_range, peak_theta, peak_int, initial_fwhm, min_fit_r_squared
     )
     if success:
         return PeakData(
