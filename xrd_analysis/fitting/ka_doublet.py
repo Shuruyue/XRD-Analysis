@@ -156,16 +156,22 @@ class Ka2Stripper:
 
             idx = int(np.searchsorted(two_theta, theta_ka1))
             if idx == 0:
-                ka1_intensity = stripped[0]
-            else:
-                x1, x2 = two_theta[idx - 1], two_theta[idx]
-                y1 = stripped[idx - 1]
-                # The point at idx is stripped already unless it is i itself
-                y2 = stripped[idx] if idx < i else base[idx]
-                frac = (theta_ka1 - x1) / (x2 - x1) if x2 != x1 else 0.0
-                ka1_intensity = y1 + (y2 - y1) * frac
+                stripped[i] -= self.intensity_ratio * stripped[0]
+                continue
 
-            stripped[i] -= self.intensity_ratio * ka1_intensity
+            x1, x2 = two_theta[idx - 1], two_theta[idx]
+            y1 = stripped[idx - 1]
+            frac = (theta_ka1 - x1) / (x2 - x1) if x2 != x1 else 0.0
+            if idx < i:
+                ka1_intensity = y1 + (stripped[idx] - y1) * frac
+                stripped[i] -= self.intensity_ratio * ka1_intensity
+            else:
+                # idx == i: the step is wider than the Kα shift, so the Kα₁
+                # position lies between i − 1 and i itself. Solve
+                # I₁ᵢ = Iᵢ − R·[(1 − f)·I₁,ᵢ₋₁ + f·I₁ᵢ] for I₁ᵢ rather than
+                # interpolating towards Iᵢ, which still holds its own Kα₂.
+                r = self.intensity_ratio
+                stripped[i] = (base[i] - r * (1.0 - frac) * y1) / (1.0 + r * frac)
 
         # Ensure non-negative
         stripped = np.maximum(stripped, 0)
