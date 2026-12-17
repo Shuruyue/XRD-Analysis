@@ -247,3 +247,76 @@ def test_ka2_stripper_inverts_its_model_on_coarse_scans(step):
 
     _, stripped = Ka2Stripper(intensity_ratio=0.5).strip(x, observed)
     np.testing.assert_allclose(stripped, ka1, rtol=1e-9, atol=1e-9)
+
+
+def _peaks_with_fit_methods():
+    return [
+        PeakData(
+            hkl=(1, 1, 1),
+            two_theta=43.316,
+            intensity=1000,
+            fwhm=0.25,
+            eta=0.6,
+            area=300.0,
+            fit_method="doublet-true-voigt",
+        ),
+        PeakData(
+            hkl=(2, 0, 0),
+            two_theta=50.448,
+            intensity=500,
+            fwhm=0.27,
+            eta=0.6,
+            area=210.0,
+            fit_method="true-voigt-enhanced",
+        ),
+        PeakData(
+            hkl=(2, 2, 0),
+            two_theta=74.124,
+            intensity=300,
+            fwhm=0.30,
+            eta=0.6,
+            area=120.0,
+            fit_method="pseudo_voigt",
+        ),
+        PeakData(
+            hkl=(3, 1, 1),
+            two_theta=89.934,
+            intensity=300,
+            fwhm=0.35,
+            eta=float("nan"),
+            area=999.0,
+            fit_method="half_max",
+        ),
+    ]
+
+
+def test_texture_areas_are_kalpha1_areas():
+    """Single profiles over a Kα1 + Kα2 pair are scaled to Kα1; half-maximum areas are left out."""
+    pipeline = XRDAnalysisPipeline(AnalysisConfig())  # doublet fit on, Kα2 in the data
+    areas = pipeline._texture_areas(_peaks_with_fit_methods())
+    assert areas == pytest.approx({(1, 1, 1): 300.0, (2, 0, 0): 140.0, (2, 2, 0): 80.0})
+
+
+def test_single_profile_on_stripped_data_is_not_a_fallback():
+    """With doublet fitting off, Kα2 is stripped first and one profile is the right model."""
+    config = AnalysisConfig(
+        use_doublet_fitting=False,
+        enable_kalpha_strip=True,
+        caglioti_u=0.0,
+        caglioti_v=0.0,
+        caglioti_w=0.003,
+    )
+    pipeline = XRDAnalysisPipeline(config)
+    assert pipeline.kalpha_strip_active
+    peaks = _peaks_with_fit_methods()
+    areas = pipeline._texture_areas(peaks)
+    assert areas == pytest.approx(
+        {(1, 1, 1): 300.0, (2, 0, 0): 210.0, (2, 2, 0): 120.0}
+    )
+    results, _ = pipeline._run_scherrer_analysis(peaks)
+    assert [r.validity_flag for r in results] == [
+        ValidityFlag.VALID,
+        ValidityFlag.VALID,
+        ValidityFlag.VALID,
+        ValidityFlag.UNRELIABLE,
+    ]
