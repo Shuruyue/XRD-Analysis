@@ -64,7 +64,7 @@ class AnalysisConfig:
     min_fit_r_squared: float = 0.80
 
     # Preprocessing
-    enable_smoothing: bool = True
+    enable_smoothing: bool = False  # widens peaks; see SavitzkyGolayFilter
     smoothing_window: int = 11
     smoothing_poly_order: int = 3
     enable_background: bool = True
@@ -298,6 +298,7 @@ class XRDAnalysisPipeline:
                 # No profile shape (half-maximum fallback): quadratic subtraction
                 eta_observed=peak.eta if np.isfinite(peak.eta) else None,
                 eta_instrumental=0.0,  # Assume Gaussian instrument (Caglioti standard)
+                fwhm_gaussian_error=peak.fwhm_gaussian_error,
             )
             self._flag_fallback_fit(result, peak.fit_method)
             scherrer_results.append(result)

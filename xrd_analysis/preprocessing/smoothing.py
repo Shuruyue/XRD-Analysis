@@ -12,8 +12,9 @@ class SavitzkyGolayFilter:
     Removes high-frequency noise while keeping peak positions. Heights and widths
     are kept only approximately: a window that spans a sizeable part of the FWHM
     lowers and widens the peak (11 points at 0.02° steps widen a 0.22° Cu peak by
-    about 3 %, which reads as a smaller crystallite size). Disable smoothing in the
-    config, or keep the window well below the narrowest FWHM, for size analysis.
+    about 3 %, which reads as a smaller crystallite size). The analysis pipeline
+    therefore leaves it off unless the config enables it; for size analysis keep
+    the window well below the narrowest FWHM.
 
     Recommended parameters:
     - window_size: 5-15 points (must be odd)

@@ -94,11 +94,14 @@ def test_analysis_finds_all_peaks_at_their_positions(quick_start):
         assert (r["validity_flag"] == "VALID") == (r["warning_message"] == "")
     for p in analysis["peaks"]:
         assert p["fit_method"] == "doublet-true-voigt"
-        assert p["r_squared"] > 0.99
+        # Without smoothing, R² is limited by the counting noise: the weak (222) peak has
+        # about 450 counts above background, and even the exact noise-free pattern reaches
+        # only R² = 0.981 against these counts within ±1° of it.
+        assert p["r_squared"] > (0.95 if p["hkl"] == "(222)" else 0.99)
 
 
 def test_analysis_recovers_crystallite_size(quick_start):
-    """Default preprocessing (smoothing, global background) biases the size a few % low."""
+    """Default preprocessing (global background, no smoothing) biases the size slightly low."""
     _, analysis, _ = quick_start
     sizes = [r["size_nm"] for r in analysis["scherrer"]["results"]]
     assert all(s == pytest.approx(truth.D_TRUE_NM, rel=0.15) for s in sizes)

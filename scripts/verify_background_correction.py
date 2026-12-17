@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Background-correction diagnostics for one XRD scan.
 
-Runs the preprocessing that `xrd-analysis analyze` uses by default (smoothing,
+Runs the preprocessing that `xrd-analysis analyze` uses by default (no smoothing,
 Chebyshev background; no Kα2 stripping, because the doublet fit models Kα2) and
 reports:
 - mean raw intensity
@@ -43,7 +43,7 @@ def main() -> int:
         return 1
 
     pipeline = PreprocessingPipeline(
-        enable_smoothing=True,
+        enable_smoothing=False,  # as in analyze: off by default
         enable_background=True,
         enable_kalpha_strip=False,  # as in analyze: the doublet fit models Kα2
     )

@@ -185,7 +185,7 @@ class TestPreprocessingPipeline:
         two_theta = np.linspace(20, 80, 1000)
         intensity = np.abs(np.random.randn(1000)) * 100
 
-        pipeline = PreprocessingPipeline()
+        pipeline = PreprocessingPipeline(enable_smoothing=True)
         result = pipeline.run(two_theta, intensity)
 
         # Should have at least: validation, smoothing, background
@@ -194,6 +194,18 @@ class TestPreprocessingPipeline:
         step_names = [s.name for s in result.steps]
         assert "Data Validation" in step_names
         assert "Savitzky-Golay Smoothing" in step_names
+
+    def test_smoothing_is_off_by_default(self):
+        """Smoothing widens peaks (a smaller apparent size), so it runs only on request."""
+        two_theta = np.linspace(20, 80, 1000)
+        intensity = np.abs(np.random.randn(1000)) * 100
+
+        for pipeline in (
+            PreprocessingPipeline(),
+            PreprocessingPipeline.from_config({}),
+        ):
+            step_names = [s.name for s in pipeline.run(two_theta, intensity).steps]
+            assert "Savitzky-Golay Smoothing" not in step_names
 
     def test_pipeline_summary_generation(self):
         """Test that summary string is generated."""

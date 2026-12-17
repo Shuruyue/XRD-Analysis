@@ -61,8 +61,9 @@ xrd-analysis analyze examples/cu_synthetic.txt --calibration outputs/calibration
 The two patterns in [`examples/`](examples/) are simulated by `scripts/make_example_data.py`, not measured, so the right answer is known: a LaB6 standard with instrument broadening only, and Cu with 40 nm cube-shaped crystallites and no microstrain on the same instrument (Kα1 + Kα2, exact Voigt profiles, Poisson noise).
 
 - The calibration reproduces the instrument width within 1 % over the LaB6 range (21–76°).
-- The analysis finds all five Cu peaks within 0.002° of their positions and returns **38.2 nm** (37.4–38.7 nm per peak) for the true 40 nm. Most of the 4.5 % shortfall comes from the default preprocessing: Savitzky–Golay smoothing over 11 points (0.22°) widens the peaks by about 3 %, and the global background fit takes a little more. With `smoothing` and `background` disabled in the config the result is 39.6 nm.
-- The weak (222) peak is flagged `WARNING`: its fitted Gaussian part comes out narrower than the instrument's, which a convolution cannot produce, so the correction sets the Gaussian part to the instrument width (see Instrument correction below).
+- The analysis finds all five Cu peaks within 0.002° of their positions and returns **39.0 nm** (36.3–40.8 nm per peak) for the true 40 nm. Over 400 noise realisations of the same pattern the result is 39.6 ± 0.6 nm: the four strong peaks are within 1.5 % of 40 nm, and the weak (222) peak (about 450 counts above background) scatters most (± 2.9 nm) and comes out about 5 % small.
+- Smoothing is off by default. Savitzky–Golay smoothing over 11 points (0.22°) widens these peaks by about 3 % (38.6 ± 0.5 nm over the same 400 patterns with `smoothing: enable: true`).
+- Where a fitted Gaussian part comes out narrower than the instrument's, which a convolution cannot produce, the correction sets it to the instrument width (see Instrument correction below). In this example every such shortfall is within the fit's own error, so all five peaks are `VALID`.
 
 `xrd-analysis analyze` writes:
 
@@ -142,8 +143,8 @@ FWHM_inst² = U · tan²θ + V · tanθ + W
 The fitted width is split into Gaussian and Lorentzian parts (Thompson–Cox–Hastings); the instrument is removed from each part (quadratically from the Gaussian, linearly from the Lorentzian) and the sample width is recombined (Olivero–Longbothum). When the observed peak is no wider than the instrument, no sample width is left and the result is NaN.
 
 - The instrument profile is taken as Gaussian: the calibration stores only its FWHM (Caglioti U, V, W), so a Lorentzian part of the instrument profile would be counted as sample broadening.
-- On weak or noisy peaks the fit can put part of the instrument's Gaussian width into the Lorentzian part, so the fitted Gaussian part is narrower than the instrument's. The total FWHM is still well determined, so the correction keeps it and sets the Gaussian part to the instrument width; the peak is flagged `WARNING` when the fitted Gaussian part was more than 10 % narrower than the instrument's.
-- `calibrate` fits the standard scan as it is, while `analyze` smooths the sample scan first (if `smoothing` is enabled), so the instrument width is subtracted from slightly widened peaks.
+- On weak or noisy peaks the fit can put part of the instrument's Gaussian width into the Lorentzian part, so the fitted Gaussian part is narrower than the instrument's. The total FWHM is still well determined, so the correction keeps it and sets the Gaussian part to the instrument width; the peak is flagged `WARNING` when the fitted Gaussian part was more than 10 % narrower than the instrument's and the shortfall is more than twice the fit's standard error of that Gaussian width (the 10 % rule alone when the fit gives no error). For a size-broadened sample the fitted Gaussian part scatters around the instrument's, so the 10 % rule alone would flag most sound peaks.
+- `calibrate` fits the standard scan as it is. If `smoothing` is enabled, `analyze` smooths the sample scan first, so the instrument width is subtracted from slightly widened peaks; this is why smoothing is off by default.
 
 ### Scherrer Equation
 
