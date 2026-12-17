@@ -53,6 +53,7 @@ def fit_peak_with_diagnosis(
         "center_err": np.nan,
         "fwhm_err": np.nan,
         "eta_err": np.nan,
+        "fwhm_g_err": np.nan,
         "method": "doublet" if use_doublet else "pseudo-voigt",
     }
 
@@ -138,6 +139,9 @@ def fit_peak_with_diagnosis(
                 result["fwhm_err"] = getattr(fit_result, "fwhm_error", np.nan)
                 result["eta"] = fit_result.eta
                 result["eta_err"] = getattr(fit_result, "eta_error", np.nan)
+                result["fwhm_g_err"] = getattr(
+                    fit_result, "fwhm_gaussian_error", np.nan
+                )
                 result["r_squared"] = fit_result.r_squared
                 result["chi2_red"] = chi2_red
                 result["fitted_curve"] = fit_result.fitted_curve
@@ -254,7 +258,7 @@ def fit_peak_with_diagnosis(
                 fwhm_tot, eta_eff = tch_fwhm_eta_from_voigt(popt[2], popt[3])
 
                 # Standard errors; NaN when they cannot be computed
-                center_err = fwhm_err = eta_err = float("nan")
+                center_err = fwhm_err = eta_err = fwhm_g_err = float("nan")
                 try:
                     J = best_opt_result.jac
                     dof = len(int_range) - len(popt)
@@ -268,6 +272,9 @@ def fit_peak_with_diagnosis(
                         fwhm_err, eta_err = tch_fwhm_eta_uncertainty(
                             popt[2], popt[3], pcov[2:4, 2:4]
                         )
+                        fwhm_g_err = float(
+                            2.0 * np.sqrt(2.0 * np.log(2.0)) * np.sqrt(pcov[2, 2])
+                        )
                 except (ValueError, np.linalg.LinAlgError):
                     pass
 
@@ -280,6 +287,7 @@ def fit_peak_with_diagnosis(
                 result["fwhm_err"] = fwhm_err
                 result["eta"] = eta_eff
                 result["eta_err"] = eta_err
+                result["fwhm_g_err"] = fwhm_g_err
                 result["r_squared"] = best_r2
                 result["method"] = "true-voigt-enhanced"
                 result["fitted_curve"] = fitted

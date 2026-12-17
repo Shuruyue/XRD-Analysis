@@ -30,6 +30,9 @@ from .pseudo_voigt import (
 
 logger = logging.getLogger(__name__)
 
+# Gaussian FWHM = 2·sqrt(2·ln 2)·σ
+GAUSS_FWHM_PER_SIGMA = 2.0 * np.sqrt(2.0 * np.log(2.0))
+
 # Wavelength: use CU_KA1/CU_KA2 directly
 
 
@@ -49,6 +52,8 @@ class DoubletFitResult:
     fwhm_error: float = 0.0  # Standard error of FWHM
     center_error: float = 0.0  # Standard error of center
     eta_error: float = 0.0  # Standard error of eta
+    # Standard error of the Gaussian FWHM 2·sqrt(2 ln 2)·σ (NaN when not available)
+    fwhm_gaussian_error: float = float("nan")
     fitted_curve: np.ndarray | None = None
     opt_result: Any | None = None  # Optimization result with Jacobian
 
@@ -390,6 +395,7 @@ class DoubletFitter:
                         fwhm_err = float("nan")
                         center_err = float("nan")
                         eta_err = float("nan")
+                        fwhm_g_err = float("nan")
 
                         try:
                             jac = result.jac
@@ -404,6 +410,7 @@ class DoubletFitter:
                             fwhm_err, eta_err = tch_fwhm_eta_uncertainty(
                                 sigma_val, gamma_val, pcov[2:4, 2:4]
                             )
+                            fwhm_g_err = float(GAUSS_FWHM_PER_SIGMA * perr[2])
 
                         except (np.linalg.LinAlgError, ValueError):
                             pass
@@ -422,6 +429,7 @@ class DoubletFitter:
                             fwhm_error=fwhm_err,
                             center_error=center_err,
                             eta_error=eta_err,
+                            fwhm_gaussian_error=fwhm_g_err,
                             opt_result=result,
                         )
             except (ValueError, RuntimeError, np.linalg.LinAlgError):

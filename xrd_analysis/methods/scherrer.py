@@ -169,6 +169,10 @@ class ScherrerCalculator:
                 - "voigt": component-wise G/L subtraction
                 - "auto": use "voigt" only when eta_observed is provided,
                           otherwise use "quadratic"
+            **kwargs: eta_observed (alias eta) and eta_instrumental, the TCH η of
+                the observed and instrumental profiles; fwhm_gaussian_error, the
+                standard error of the fitted Gaussian FWHM, so that a Gaussian part
+                below the instrument's is flagged only when the shortfall exceeds it.
 
         Returns:
             ScherrerResult with calculated size and metadata.
@@ -295,19 +299,35 @@ class ScherrerCalculator:
                 # width in the sample width. Keep the measured FWHM, which the fit
                 # determines well, and raise the Gaussian part to the instrument's
                 # (the smallest value consistent with the instrument).
-                # A shortfall of less than 10 % of the instrument's Gaussian width is
-                # within the usual scatter of the fitted G/L split and is corrected
-                # without a flag; a larger one is flagged WARNING.
+                # A shortfall within the scatter of the fitted G/L split is corrected
+                # without a flag. It is flagged WARNING only when it is larger than
+                # 10 % of the instrument's Gaussian width and, where the fit gives a
+                # standard error of its Gaussian FWHM, larger than twice that error:
+                # for a sample with purely Lorentzian (size) broadening the fitted
+                # Gaussian part scatters around the instrument's, so a 10 % rule
+                # alone would flag a large share of sound peaks.
+                fG_obs_err = kwargs.get("fwhm_gaussian_error")
                 if fG_obs < fG_inst:
                     fL_projected = self._lorentzian_at_fixed_fwhm(
                         fwhm_observed, fG_inst
                     )
                     if fL_projected is not None:
-                        if fG_obs < 0.9 * fG_inst:
+                        shortfall = fG_inst - fG_obs
+                        significant = (
+                            fG_obs_err is None
+                            or not np.isfinite(fG_obs_err)
+                            or shortfall > 2.0 * fG_obs_err
+                        )
+                        if shortfall > 0.1 * fG_inst and significant:
+                            err_note = (
+                                f" ± {fG_obs_err:.4f}°"
+                                if fG_obs_err is not None and np.isfinite(fG_obs_err)
+                                else ""
+                            )
                             warnings.append(
-                                f"fitted Gaussian width {fG_obs:.4f}° < instrument "
-                                f"{fG_inst:.4f}°; Gaussian part set to the instrument "
-                                "width at the measured FWHM"
+                                f"fitted Gaussian width {fG_obs:.4f}°{err_note} < "
+                                f"instrument {fG_inst:.4f}°; Gaussian part set to the "
+                                "instrument width at the measured FWHM"
                             )
                             if validity_flag == ValidityFlag.VALID:
                                 validity_flag = ValidityFlag.WARNING

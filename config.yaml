@@ -48,7 +48,7 @@ instrument:
 preprocessing:
   # Savitzky-Golay Smoothing
   smoothing:
-    enable: true               # [used] widens peaks a few % (see README)
+    enable: false              # [used] off by default: an 11-point window widens Cu peaks ~3 % (see README)
     method: "savgol"
     window_size: 11            # [used] Must be odd (5-15 recommended)
     poly_order: 3              # [used] Polynomial order (2-3 recommended)

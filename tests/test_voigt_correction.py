@@ -125,6 +125,36 @@ def test_gaussian_part_below_instrument_is_raised_to_it():
     assert "instrument" in result.warning_message
 
 
+@pytest.mark.parametrize(
+    ("f_g_fit", "f_g_err", "flag"),
+    [
+        (0.085, 0.010, ValidityFlag.VALID),  # 15 % short, but within 2σ: fit noise
+        (0.085, 0.005, ValidityFlag.WARNING),  # 15 % short and beyond 2σ
+        (0.095, 0.001, ValidityFlag.VALID),  # beyond 2σ, but only 5 % short
+        (0.085, float("nan"), ValidityFlag.WARNING),  # no error: 10 % rule alone
+    ],
+)
+def test_gaussian_shortfall_is_flagged_only_when_significant(f_g_fit, f_g_err, flag):
+    """The Gaussian part is always raised to the instrument's; the flag needs a real shortfall."""
+    calc = ScherrerCalculator(caglioti_params=(0.0, 0.0, 0.0))
+    f_inst = 0.10
+    fwhm_obs, eta_obs = tch_eta_from_components(f_g_fit, 0.20)
+    result = calc.calculate(
+        two_theta=95.14,
+        fwhm_observed=fwhm_obs,
+        fwhm_instrumental=f_inst,
+        hkl=(2, 2, 2),
+        eta_observed=eta_obs,
+        eta_instrumental=0.0,
+        fwhm_gaussian_error=f_g_err,
+    )
+    assert result.validity_flag == flag
+    # same projection whatever the flag: f_G = instrument, FWHM kept (the sample is
+    # then pure Lorentzian; 1e-5 covers the Olivero-Longbothum recombination)
+    f_l_projected = calc._lorentzian_at_fixed_fwhm(fwhm_obs, f_inst)
+    assert result.fwhm_sample == pytest.approx(f_l_projected, rel=1e-5)
+
+
 def test_fallback_fits_are_flagged():
     """Single-profile widths include Kα2 (WARNING); half-maximum widths are UNRELIABLE."""
     config = AnalysisConfig(caglioti_u=0.0, caglioti_v=0.0, caglioti_w=0.003)

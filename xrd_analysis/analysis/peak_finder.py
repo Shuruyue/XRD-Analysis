@@ -39,6 +39,9 @@ class PeakData:
     fit_method: str = ""
     fwhm_error: float = float("nan")
     center_error: float = float("nan")
+    # Standard error of the fitted Gaussian FWHM (2.355·σ), used to tell a real
+    # shortfall below the instrument width from fit noise
+    fwhm_gaussian_error: float = float("nan")
 
 
 def _estimate_fwhm_simple(
@@ -200,6 +203,7 @@ def find_peak_in_range(
                     fit_method=fit_result.get("method", ""),
                     fwhm_error=fit_result.get("fwhm_err", float("nan")),
                     center_error=fit_result.get("center_err", float("nan")),
+                    fwhm_gaussian_error=fit_result.get("fwhm_g_err", float("nan")),
                 )
         except (ValueError, RuntimeError, ImportError):
             logger.debug(

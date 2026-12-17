@@ -4,7 +4,7 @@
 Orchestrates the complete preprocessing workflow for XRD data.
 
 1. Data loading and validation
-2. Savitzky-Golay smoothing
+2. Savitzky-Golay smoothing (off by default)
 3. Background subtraction
 4. Kα2 stripping (conditional)
 """
@@ -93,7 +93,7 @@ class PreprocessingPipeline:
 
     Processing Order:
     1. Data validation
-    2. Savitzky-Golay smoothing
+    2. Savitzky-Golay smoothing (off by default)
     3. Background subtraction
     4. Kα2 stripping (if 2θ_max > 40°)
 
@@ -117,7 +117,7 @@ class PreprocessingPipeline:
         poly_order: int = DEFAULT_POLY_ORDER,
         background_method: str = DEFAULT_BG_METHOD,
         background_degree: int = DEFAULT_BG_DEGREE,
-        enable_smoothing: bool = True,
+        enable_smoothing: bool = False,
         enable_background: bool = True,
         enable_kalpha_strip: bool = True,
         auto_correct_negative: bool = True,
@@ -129,7 +129,7 @@ class PreprocessingPipeline:
             poly_order: Savitzky-Golay polynomial order
             background_method: "chebyshev" or "sonneveld_visser"
             background_degree: Polynomial degree for Chebyshev method
-            enable_smoothing: Whether to apply smoothing
+            enable_smoothing: Whether to apply smoothing (off by default: it widens peaks)
             enable_background: Whether to subtract background
             enable_kalpha_strip: Whether to strip Kα2
             auto_correct_negative: Automatically set negative values to zero
@@ -177,7 +177,7 @@ class PreprocessingPipeline:
             poly_order=smoothing_cfg.get("poly_order", cls.DEFAULT_POLY_ORDER),
             background_method=bg_cfg.get("method", cls.DEFAULT_BG_METHOD),
             background_degree=bg_cfg.get("poly_degree", cls.DEFAULT_BG_DEGREE),
-            enable_smoothing=smoothing_cfg.get("enable", True),
+            enable_smoothing=smoothing_cfg.get("enable", False),
             enable_background=bg_cfg.get("enable", True),
             enable_kalpha_strip=ka_cfg.get("enable", True),
         )
