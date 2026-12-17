@@ -32,17 +32,39 @@ class TestConstants:
         assert STANDARD_PEAK_SEPARATION == pytest.approx(7.132, abs=0.001)
 
     def test_warren_coefficient(self):
-        """Warren G coefficient should be the theoretical value from Warren (1969).
+        """Warren (1969, Ch. 13) coefficient for the (111)-(200) separation.
 
-        Theoretical derivation (Warren 1969, Ch.13, pp.275-298):
-            G = -45√3 / π² ≈ -7.897 (degrees per unit probability)
-
-        This replaces the previous empirical value of -20.0.
+        Δ(2θ_200 − 2θ_111) = −(45√3/π²)(tanθ_200 + ½ tanθ_111) α, with the
+        angles of strain-free Cu at Cu Kα1.
         """
         import math
 
-        expected_G = -45 * math.sqrt(3) / (math.pi**2)  # ≈ -7.8972
-        assert WARREN_G_COEFFICIENT == pytest.approx(expected_G, abs=0.001)
+        t111 = math.tan(math.radians(43.316 / 2))
+        t200 = math.tan(math.radians(50.448 / 2))
+        expected_G = -45 * math.sqrt(3) / math.pi**2 * (t200 + 0.5 * t111)
+        assert WARREN_G_COEFFICIENT == pytest.approx(expected_G, rel=1e-4)
+        assert WARREN_G_COEFFICIENT == pytest.approx(-5.288, abs=0.001)
+
+    def test_warren_per_peak_shifts_add_up(self):
+        """G is the (200) shift minus the (111) shift of Warren's per-peak formula.
+
+        Δ(2θ)° = (90√3 α tanθ / π²) Σ, with Σ = +1/4 for (111), −1/2 for (200).
+        """
+        import math
+
+        def shift(two_theta, sum_term, alpha):
+            return (
+                90
+                * math.sqrt(3)
+                * alpha
+                * math.tan(math.radians(two_theta / 2))
+                / math.pi**2
+                * sum_term
+            )
+
+        alpha = 0.01
+        d_sep = shift(50.448, -0.5, alpha) - shift(43.316, 0.25, alpha)
+        assert d_sep == pytest.approx(WARREN_G_COEFFICIENT * alpha, rel=1e-9)
 
     def test_standard_lattice_constant(self):
         """Standard Cu lattice constant should be 3.6150 Å."""
@@ -53,48 +75,16 @@ class TestDocumentExample:
     """Test case from document 07 §3.3."""
 
     def test_document_example_stacking_fault(self):
-        """Verify stacking fault calculation matches document 07 §3.3.
+        """Peaks at 43.38° and 50.38°: separation 7.00°, 0.132° below strain-free Cu.
 
-        Input:
-            2θ(111) = 43.38°
-            2θ(200) = 50.38°
-
-        Expected:
-            Δ2θ_exp = 7.00°
-            deviation = -0.136°
-            α ≈ 0.68%
+        α = −0.132 / G = 0.132 / 5.288 = 2.50 % (Warren 1969, with the tanθ terms).
         """
         result = analyze_stacking_faults(43.38, 50.38)
 
-        # Check peak separation
-        assert abs(result.peak_separation_deg - 7.00) < 0.01
-
-        # Check deviation
-        assert abs(result.deviation_deg - (-0.136)) < 0.01
-
-        # Check α (Warren formula: α = deviation / G)
-        # α = -0.136 / -0.5 = 0.272 (decimal) = 27.2%?
-        # Wait, document says 0.68%. Let me check the empirical formula.
-        # The document uses empirical: every 0.2° ≈ 1%
-        # So 0.136° → 0.136/0.2 * 1% = 0.68%
-        # But Warren formula gives different result.
-        # Our implementation uses Warren formula strictly.
-        # α = 0.136 / 0.5 = 0.272 = 27.2%? That seems too high.
-
-        # Actually the Warren formula should give:
-        # α = (Δ2θ_exp - Δ2θ_std) / G
-        # = (7.00 - 7.136) / (-0.5)
-        # = -0.136 / -0.5
-        # = 0.272
-        # But this is in radians typically? Let me check the units.
-
-        # For XRD, the Warren formula typically gives α as a small fraction.
-        # The empirical rule is more practical.
-        # Our implementation may need adjustment.
-
-        # For now, verify the result is positive and reasonable
-        assert result.alpha_probability >= 0
-        assert result.alpha_percent >= 0
+        assert result.peak_separation_deg == pytest.approx(7.00, abs=1e-9)
+        assert result.deviation_deg == pytest.approx(7.00 - 7.132, abs=1e-9)
+        assert result.alpha_percent == pytest.approx(2.496, abs=0.001)
+        assert result.severity == StackingFaultSeverity.SEVERE
 
 
 class TestStackingFaultAnalysis:

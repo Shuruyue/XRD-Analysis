@@ -66,6 +66,7 @@ def test_find_peaks_uses_configured_fitting_controls(monkeypatch):
         use_doublet_fitting=True,
         doublet_max_iterations=20000,
         min_fit_r_squared=0.8,
+        min_intensity=50.0,
     ):
         calls.append(
             {
@@ -73,6 +74,7 @@ def test_find_peaks_uses_configured_fitting_controls(monkeypatch):
                 "use_doublet_fitting": use_doublet_fitting,
                 "doublet_max_iterations": doublet_max_iterations,
                 "min_fit_r_squared": min_fit_r_squared,
+                "min_intensity": min_intensity,
             }
         )
         return None
@@ -84,6 +86,7 @@ def test_find_peaks_uses_configured_fitting_controls(monkeypatch):
         use_doublet_fitting=False,
         doublet_max_iterations=6789,
         min_fit_r_squared=0.93,
+        min_intensity=321.0,
         EXPECTED_PEAKS={(1, 1, 1): 43.316},
     )
     pipeline = XRDAnalysisPipeline(cfg)
@@ -97,6 +100,7 @@ def test_find_peaks_uses_configured_fitting_controls(monkeypatch):
     assert calls[0]["use_doublet_fitting"] is False
     assert calls[0]["doublet_max_iterations"] == 6789
     assert calls[0]["min_fit_r_squared"] == 0.93
+    assert calls[0]["min_intensity"] == 321.0
 
 
 def test_double_correction_guard_disables_kalpha_strip_for_doublet_fits():

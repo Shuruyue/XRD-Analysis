@@ -55,7 +55,7 @@ CU_CRYSTAL = CopperCrystal()
 # =============================================================================
 
 # Peak positions calculated via Bragg's Law using:
-#   λ (Cu Kα1) = 1.540562 Å (Bearden 1967, Rev. Mod. Phys. 39, Table V, p.9)
+#   λ (Cu Kα1) = 1.540562 Å (Bearden 1967, Rev. Mod. Phys. 39, 78-124, Table V)
 #   a₀ (Cu FCC) = 3.6150 Å (JCPDS 04-0836)
 #
 # Formula: 2θ = 2 arcsin(λ√(h² + k² + l²) / (2a₀))
@@ -299,7 +299,8 @@ def get_k_for_hkl(
         (0, 0, 1): 0.886,  # (100), (200) - cube edge
         (0, 1, 1): 0.834,  # (110), (220) - face diagonal
         (1, 1, 3): 0.908,  # (311)
-        (1, 2, 2): 0.855,  # (222) parallel to (111)
+        # (222) reduces to (111) above; (122)/(221) is a different direction
+        # (K_w = 0.861) and not an FCC reflection, so it is not listed
     }
 
     return K_MAP.get(hkl_sorted, fallback_value)
@@ -366,26 +367,15 @@ def get_youngs_modulus(h: int, k: int, l: int) -> float:
         Young's modulus in GPa
 
     Note:
-        For directions not explicitly mapped, returns isotropic average.
-        More precise calculations require the full elastic tensor.
+        Computed for any direction from the single-crystal stiffness constants
+        (see calculate_youngs_modulus_from_stiffness), rounded to 0.1 GPa:
+        <111> 191.1, <110> 130.3, <311> 96.2, <100> 66.7 GPa.
+        (0, 0, 0) returns the isotropic (Voigt-Reuss-Hill) average.
 
     """
-    # Normalize
-    g = gcd(gcd(abs(h), abs(k)), abs(l)) if l != 0 else gcd(abs(h), abs(k))
-    if g == 0:
+    if h == 0 and k == 0 and l == 0:
         return CU_ELASTIC.E_isotropic
-    h_n, k_n, l_n = abs(h) // g, abs(k) // g, abs(l) // g
-    hkl_sorted = tuple(sorted([h_n, k_n, l_n]))
-
-    E_MAP = {
-        (1, 1, 1): 191.0,  # <111> - hardest
-        (0, 0, 1): 66.0,  # <100> - softest
-        (0, 1, 1): 130.0,  # <110> - intermediate
-        (1, 1, 3): 130.0,  # <311> - approximation
-        (1, 2, 2): 191.0,  # <222> parallel to <111>
-    }
-
-    return E_MAP.get(hkl_sorted, CU_ELASTIC.E_isotropic)
+    return round(calculate_youngs_modulus_from_stiffness(h, k, l), 1)
 
 
 # =============================================================================

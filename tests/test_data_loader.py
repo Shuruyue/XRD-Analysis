@@ -92,9 +92,19 @@ class TestParseFilename:
         assert result["concentration_ml"] == 4.5
 
     def test_parse_no_time(self):
-        """Should return 0 for missing time."""
+        """Missing time is None (unknown), not 0 h (which reads as as-deposited)."""
         result = parse_filename("random_file.txt")
-        assert result["time_hours"] == 0
+        assert result["time_hours"] is None
+
+    def test_parse_decimal_hours(self):
+        """1.5h is 1.5 hours, not 5."""
+        result = parse_filename("20251125_4.5ml_1.5h.txt")
+        assert result["time_hours"] == 1.5
+
+    def test_parse_minutes_only(self):
+        """A name with only minutes gives the minutes in hours."""
+        result = parse_filename("20251125_0ml_30min.txt")
+        assert result["time_hours"] == 0.5
 
 
 class TestLoadPattern:

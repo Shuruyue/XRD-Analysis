@@ -1,0 +1,191 @@
+"""Regression tests for the Voigt instrument correction and the fit metadata.
+
+- η reported by the fits must be the TCH pseudo-Voigt η, which the Scherrer
+  correction inverts; passing r = f_L / FWHM instead made 150 nm come out ~10 % small.
+- A fitted Gaussian part narrower than the instrument's must not leave the
+  instrument width in the sample width.
+"""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from xrd_analysis.analysis.peak_finder import PeakData
+from xrd_analysis.analysis.pipeline import AnalysisConfig, XRDAnalysisPipeline
+from xrd_analysis.fitting.ka_doublet import Ka2Stripper, calculate_ka2_position
+from xrd_analysis.fitting.pseudo_voigt import (
+    TrueVoigt,
+    tch_components_from_eta,
+    tch_eta_from_components,
+    tch_fwhm_eta_from_voigt,
+    tch_fwhm_eta_uncertainty,
+)
+from xrd_analysis.methods.scherrer import ScherrerCalculator, ValidityFlag
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+
+import make_example_data as truth  # noqa: E402
+
+FWHM_G_PER_SIGMA = 2.0 * np.sqrt(2.0 * np.log(2.0))
+
+
+@pytest.mark.parametrize("sigma, gamma", [(0.02, 0.001), (0.03, 0.03), (0.01, 0.08)])
+def test_fit_eta_is_inverted_by_the_correction(sigma, gamma):
+    """tch_components_from_eta(tch_fwhm_eta_from_voigt(σ, γ)) gives back f_G and f_L."""
+    fwhm, eta = tch_fwhm_eta_from_voigt(sigma, gamma)
+    f_g, f_l = tch_components_from_eta(fwhm, eta)
+    assert f_g == pytest.approx(FWHM_G_PER_SIGMA * sigma, rel=1e-6, abs=1e-9)
+    assert f_l == pytest.approx(2.0 * gamma, rel=1e-6, abs=1e-9)
+    # and it is the TCH η, not the Lorentzian fraction of the FWHM
+    assert eta == pytest.approx(
+        tch_eta_from_components(FWHM_G_PER_SIGMA * sigma, 2 * gamma)[1]
+    )
+    assert eta != pytest.approx(2.0 * gamma / fwhm, rel=1e-3)
+
+
+def test_fwhm_uncertainty_uses_the_covariance():
+    """Anti-correlated σ and γ give a smaller FWHM error than uncorrelated ones."""
+    sigma, gamma = 0.03, 0.03
+    var = np.array([1e-6, 1e-6])
+    err_uncorrelated, _ = tch_fwhm_eta_uncertainty(sigma, gamma, np.diag(var))
+    cov = np.array([[1e-6, -0.9e-6], [-0.9e-6, 1e-6]])
+    err_anticorrelated, _ = tch_fwhm_eta_uncertainty(sigma, gamma, cov)
+    assert 0 < err_anticorrelated < err_uncorrelated
+    assert np.isnan(tch_fwhm_eta_uncertainty(sigma, gamma, np.full((2, 2), np.nan))[0])
+
+
+def _noise_free_pattern(tmp_path: Path, size_nm: float) -> Path:
+    """Cu Kα1 + Kα2 exact Voigt doublets on a flat background, without noise."""
+
+    class NoNoise:
+        def poisson(self, y):
+            return np.asarray(y)
+
+    x = np.round(np.arange(40.0, 100.0 + 0.01, 0.02), 2)
+    y = truth.pattern(
+        x,
+        truth.CU_REFLECTIONS,
+        truth.A_CU,
+        size_nm,
+        4000.0,
+        lambda t: 0 * t + 100.0,
+        NoNoise(),
+    )
+    path = tmp_path / f"cu_{size_nm:g}nm.txt"
+    path.write_text(
+        "[Data]\nAngle,PSD\n" + "\n".join(f"{a:.2f},{c}" for a, c in zip(x, y)) + "\n",
+        encoding="utf-8",
+    )
+    return path
+
+
+@pytest.mark.parametrize("size_nm, tolerance", [(40.0, 0.01), (150.0, 0.015)])
+def test_pipeline_recovers_size_from_noise_free_doublets(tmp_path, size_nm, tolerance):
+    """With the true instrument and no preprocessing the size comes back within ~1 %.
+
+    Before η was the TCH η, 150 nm came out as 134.5 nm (-10 %).
+    """
+    config = AnalysisConfig(
+        enable_smoothing=False,
+        enable_background=False,
+        caglioti_u=truth.U,
+        caglioti_v=truth.V,
+        caglioti_w=truth.W,
+    )
+    result = XRDAnalysisPipeline(config).analyze(
+        str(_noise_free_pattern(tmp_path, size_nm))
+    )
+    assert len(result.scherrer_results) == 5
+    assert all(p.fit_method == "doublet-true-voigt" for p in result.peaks)
+    assert result.average_size_nm == pytest.approx(size_nm, rel=tolerance)
+
+
+def test_gaussian_part_below_instrument_is_raised_to_it():
+    """Fitted f_G < instrument f_G: keep the FWHM, set f_G to the instrument's, WARNING."""
+    calc = ScherrerCalculator(caglioti_params=(0.0, 0.0, 0.0))
+    f_inst = 0.10  # Gaussian instrument
+    f_l_true = 0.20  # pure Lorentzian sample
+    fwhm_obs, _ = tch_eta_from_components(f_inst, f_l_true)
+    # the fit put all the width into the Lorentzian part (η = 1)
+    result = calc.calculate(
+        two_theta=95.14,
+        fwhm_observed=fwhm_obs,
+        fwhm_instrumental=f_inst,
+        hkl=(2, 2, 2),
+        eta_observed=1.0,
+        eta_instrumental=0.0,
+    )
+    assert result.fwhm_sample == pytest.approx(f_l_true, rel=1e-4)
+    assert result.validity_flag == ValidityFlag.WARNING
+    assert "instrument" in result.warning_message
+
+
+def test_fallback_fits_are_flagged():
+    """Single-profile widths include Kα2 (WARNING); half-maximum widths are UNRELIABLE."""
+    config = AnalysisConfig(caglioti_u=0.0, caglioti_v=0.0, caglioti_w=0.003)
+    pipeline = XRDAnalysisPipeline(config)
+    peaks = [
+        PeakData(
+            hkl=(1, 1, 1),
+            two_theta=43.316,
+            intensity=1000,
+            fwhm=0.25,
+            eta=0.6,
+            fit_method="doublet-true-voigt",
+        ),
+        PeakData(
+            hkl=(2, 0, 0),
+            two_theta=50.448,
+            intensity=500,
+            fwhm=0.27,
+            eta=0.6,
+            fit_method="true-voigt-enhanced",
+        ),
+        PeakData(
+            hkl=(2, 2, 0),
+            two_theta=74.124,
+            intensity=300,
+            fwhm=0.30,
+            eta=float("nan"),
+            fit_method="half_max",
+        ),
+    ]
+    results, average = pipeline._run_scherrer_analysis(peaks)
+    flags = [r.validity_flag for r in results]
+    assert flags == [ValidityFlag.VALID, ValidityFlag.WARNING, ValidityFlag.UNRELIABLE]
+    assert "Kα2 not separated" in results[1].warning_message
+    assert "half maximum" in results[2].warning_message
+    assert np.isfinite(results[2].size_nm)  # quadratic correction, but excluded:
+    assert average == pytest.approx(np.mean([results[0].size_nm, results[1].size_nm]))
+
+
+def test_lattice_constant_prefers_311():
+    """The (311) peak, the highest-angle strong one, is used over (220)."""
+    pipeline = XRDAnalysisPipeline(AnalysisConfig())
+    peaks = [
+        PeakData(hkl=hkl, two_theta=tt, intensity=1000, fwhm=0.2)
+        for hkl, tt in (
+            ((1, 1, 1), 43.316),
+            ((2, 2, 0), 74.124),
+            ((3, 1, 1), 89.934),
+            ((2, 2, 2), 95.143),
+        )
+    ]
+    _, lattice = pipeline._run_defect_analysis(peaks)
+    assert lattice.hkl_used == (3, 1, 1)
+
+
+def test_ka2_stripper_is_recursive():
+    """Stripping a Kα1 + Kα2 pair leaves Kα1 without a -R² ghost at +2Δ."""
+    x = np.arange(40.0, 48.0, 0.01)
+    c1 = 43.316
+    c2 = calculate_ka2_position(c1)
+    ka1 = TrueVoigt.profile(x, c1, 1000.0, 0.04, 0.05)
+    total = ka1 + 0.5 * TrueVoigt.profile(x, c2, 1000.0, 0.04, 0.05)
+    _, stripped = Ka2Stripper().strip(x, total)
+    assert np.max(np.abs(stripped - ka1)) < 5.0  # was 139 (non-recursive)

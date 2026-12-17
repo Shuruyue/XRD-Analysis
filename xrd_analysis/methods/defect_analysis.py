@@ -44,29 +44,35 @@ STANDARD_PEAK_SEPARATION = (
 # Theoretical Derivation
 # ═══════════════════════════════════════════════════════════════════════════
 #
-# Warren's formula for FCC (200)-(111) peak separation shift:
+# Warren's peak shift of an FCC powder line by intrinsic (deformation) faults
+# with probability α:
 #
-#     Δ(2θ_200 - 2θ_111) = -(45√3 / π²) × α
+#     Δ(2θ)° = (90√3 α tanθ / π²) × Σ_b (±) L0 / (h0² (u + b))
 #
-# where α is the stacking fault probability
+# The sum is +1/4 for (111) and −1/2 for (200), so (111) moves to higher and
+# (200) to lower angles, and the (111)-(200) separation changes by
 #
-# Coefficient calculation:
-#     G = -45√3 / π²
-#       = -45 × 1.7320508... / 9.8696044...
-#       = -77.9422... / 9.8696...
-#       = -7.897 (degrees per unit probability)
+#     Δ(2θ_200 − 2θ_111) = −(45√3 / π²) (tanθ_200 + ½ tanθ_111) × α
 #
-# Unit conversion:
-#   If α is expressed as percentage (α_percent = α × 100):
-#   G_percent = G / 100 = -0.07897 °/%
+# The tanθ factors are part of the formula: without them (G = −45√3/π² = −7.897)
+# α comes out too small by the factor tanθ_200 + ½ tanθ_111 ≈ 0.67 for Cu Kα1.
+# The angles are the reference positions of the strain-free lattice (the shifts
+# themselves are a few hundredths of a degree).
+#
+# For Cu with Cu Kα1 (2θ_111 = 43.316°, 2θ_200 = 50.448°):
+#     G = −7.897 × (0.4711 + 0.1985) = −5.288 degrees per unit probability
 #
 # Physical meaning:
 #   - Negative sign indicates stacking faults reduce peak separation
 #   - (111) peak shifts to higher angles, (200) shifts to lower angles
 #
-_WARREN_G_THEORETICAL = -45 * math.sqrt(3) / (math.pi**2)  # = -7.897
+_WARREN_PREFACTOR = 45 * math.sqrt(3) / (math.pi**2)  # = 7.897
+_THETA_111_RAD = math.radians(CU_JCPDS_EXTENDED[(1, 1, 1)]["two_theta"] / 2)
+_THETA_200_RAD = math.radians(CU_JCPDS_EXTENDED[(2, 0, 0)]["two_theta"] / 2)
 
-WARREN_G_COEFFICIENT = _WARREN_G_THEORETICAL  # Theoretical value
+WARREN_G_COEFFICIENT = -_WARREN_PREFACTOR * (
+    math.tan(_THETA_200_RAD) + 0.5 * math.tan(_THETA_111_RAD)
+)  # ≈ −5.288 °/unit α for Cu Kα1
 
 # Standard lattice constant for Cu
 # Reference: JCPDS 04-0836
@@ -191,14 +197,14 @@ class StackingFaultAnalyzer:
     Warren formula:
         α = (Δ2θ_exp - Δ2θ_std) / G
 
-    where G ≈ -7.897 for FCC (111)-(200) in degree-based implementation
+    where G = −(45√3/π²)(tanθ_200 + ½ tanθ_111) ≈ −5.288 °/unit α for Cu Kα1
     """
 
     def __init__(self, g_coefficient: float = WARREN_G_COEFFICIENT):
         """Initialize stacking fault analyzer.
 
         Args:
-            g_coefficient: Warren geometric coefficient (default: -7.897)
+            g_coefficient: Warren geometric coefficient (default: −5.288 for Cu Kα1)
 
         """
         self.g_coefficient = g_coefficient

@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
-"""Generate Scherrer size evolution plots from batch scans."""
+"""Generate Scherrer size evolution plots from batch scans.
+
+Each scan goes through the same pipeline as ``xrd-analysis analyze`` (same
+preprocessing, Kα doublet fit, instrument correction and validity flags), with the
+instrument taken from --config / --calibration in the same way, so the plotted sizes
+are the sizes ``analyze`` reports.
+"""
 
 from __future__ import annotations
 
@@ -23,10 +29,13 @@ from _script_utils import (
     unit_interval,
 )
 
-from xrd_analysis.analysis.pipeline import load_bruker_txt, parse_filename
-from xrd_analysis.core.config import ParameterConfig
-from xrd_analysis.fitting.peak_fitter import fit_peak_with_diagnosis
-from xrd_analysis.methods.scherrer import ScherrerCalculator
+from xrd_analysis.analysis.pipeline import XRDAnalysisPipeline
+from xrd_analysis.cli import (
+    _apply_calibration,
+    _build_analysis_config,
+    _instrument_is_placeholder,
+)
+from xrd_analysis.methods.scherrer import ValidityFlag
 from xrd_analysis.visualization.scherrer_plots import (
     plot_scherrer_by_concentration,
     plot_scherrer_evolution_by_peak,
@@ -34,36 +43,40 @@ from xrd_analysis.visualization.scherrer_plots import (
 
 warnings.filterwarnings("ignore")
 
-TARGET_PEAKS = {
-    (1, 1, 1): 43.316,
-    (2, 0, 0): 50.448,
-    (2, 2, 0): 74.124,
-}
+TARGET_PEAKS = ((1, 1, 1), (2, 0, 0), (2, 2, 0))
 
 
 def generate_scherrer_plots(
     data_dir: Path,
     output_dir: Path,
-    window: float,
-    min_r2: float,
-    doublet_max_iterations: int,
+    config_path: Path | None = None,
+    calibration_path: Path | None = None,
+    window: float | None = None,
+    min_r2: float | None = None,
+    doublet_max_iterations: int | None = None,
 ) -> int:
     if not data_dir.exists():
         raise FileNotFoundError(f"Data directory not found: {data_dir}")
 
     ensure_dir(output_dir)
-    for file in output_dir.glob("*.png"):
-        file.unlink()
 
-    cfg = ParameterConfig()
-    calculator = ScherrerCalculator(
-        use_cubic_habit=True,
-        caglioti_params=(
-            cfg.instrument.caglioti_u,
-            cfg.instrument.caglioti_v,
-            cfg.instrument.caglioti_w,
-        ),
-    )
+    config = _build_analysis_config(config_path)
+    if calibration_path is not None:
+        _apply_calibration(config, calibration_path)
+    if _instrument_is_placeholder(config):
+        print(
+            "Warning: no instrument calibration (give --calibration or fill "
+            "instrument.caglioti in the config); the sizes use the placeholder "
+            f"instrument U = {config.caglioti_u}, V = {config.caglioti_v}, "
+            f"W = {config.caglioti_w} and are only as good as that guess."
+        )
+    if window is not None:
+        config.peak_window = window
+    if min_r2 is not None:
+        config.min_fit_r_squared = min_r2
+    if doublet_max_iterations is not None:
+        config.doublet_max_iterations = doublet_max_iterations
+    pipeline = XRDAnalysisPipeline(config)
 
     files = sorted(data_dir.glob("*.txt"))
     print(f"Found {len(files)} samples in {data_dir}")
@@ -72,46 +85,38 @@ def generate_scherrer_plots(
 
     results: list[dict] = []
     for idx, filepath in enumerate(files, 1):
-        file_info = parse_filename(str(filepath))
-        two_theta, intensity = load_bruker_txt(str(filepath))
+        result = pipeline.analyze(str(filepath))
+        if result.leveler_concentration is None or result.sample_age_hours is None:
+            print(
+                f"  [SKIP] {filepath.name}: no concentration or time in the file name"
+            )
+            continue
 
         sample_data = {
             "filename": filepath.name,
-            "concentration": file_info.get("concentration_ml", 0.0),
-            "time": file_info.get("time_hours", 0.0),
+            "concentration": result.leveler_concentration,
+            "time": result.sample_age_hours,
             "peaks": [],
         }
 
-        for hkl, center in TARGET_PEAKS.items():
-            fit_res = fit_peak_with_diagnosis(
-                two_theta,
-                intensity,
-                center,
-                window=window,
-                use_doublet=True,
-                doublet_max_iterations=doublet_max_iterations,
-            )
-            if not fit_res.get("success", False):
+        for scherrer_res in result.scherrer_results:
+            if scherrer_res.hkl not in TARGET_PEAKS:
                 continue
-            if fit_res.get("r_squared", 0.0) < min_r2:
+            if scherrer_res.validity_flag in (
+                ValidityFlag.UNRELIABLE,
+                ValidityFlag.ERROR,
+            ):
                 continue
-
-            scherrer_res = calculator.calculate(
-                two_theta=fit_res["center"],
-                fwhm_observed=fit_res["fwhm"],
-                hkl=hkl,
-                eta_observed=fit_res.get("eta"),
-                eta_instrumental=0.0,
-            )
             if not math.isfinite(scherrer_res.size_nm) or scherrer_res.size_nm <= 0:
                 continue
 
             sample_data["peaks"].append(
                 {
-                    "hkl": hkl,
-                    "two_theta": fit_res["center"],
+                    "hkl": scherrer_res.hkl,
+                    "two_theta": scherrer_res.two_theta,
                     "size_nm": scherrer_res.size_nm,
-                    "size_err": 0.0,
+                    # Fit uncertainties are not propagated to the size: no error bar
+                    "size_err": float("nan"),
                     "k_factor": scherrer_res.k_factor,
                 }
             )
@@ -155,22 +160,35 @@ def main() -> int:
         help="Output plot directory.",
     )
     parser.add_argument(
+        "-c",
+        "--config",
+        type=Path,
+        default=None,
+        help="Config file (default: config.yaml in the current directory, as analyze).",
+    )
+    parser.add_argument(
+        "--calibration",
+        type=Path,
+        default=None,
+        help="Calibration YAML from 'xrd-analysis calibrate'; overrides the config's U, V, W.",
+    )
+    parser.add_argument(
         "--window",
         type=positive_float,
-        default=2.0,
-        help="Peak fitting window (deg, >0).",
+        default=None,
+        help="Peak fitting window (deg, >0; default: from the config).",
     )
     parser.add_argument(
         "--min-r2",
         type=unit_interval,
-        default=0.8,
-        help="Minimum accepted fit R^2 (0 to 1).",
+        default=None,
+        help="Minimum accepted fit R^2 (0 to 1; default: from the config).",
     )
     parser.add_argument(
         "--doublet-max-iterations",
         type=positive_int,
-        default=20000,
-        help="Maximum iterations for doublet fitting (>0).",
+        default=None,
+        help="Maximum iterations for doublet fitting (>0; default: from the config).",
     )
     args = parser.parse_args()
 
@@ -180,6 +198,8 @@ def main() -> int:
     return generate_scherrer_plots(
         data_dir=data_dir,
         output_dir=output_dir,
+        config_path=args.config,
+        calibration_path=args.calibration,
         window=args.window,
         min_r2=args.min_r2,
         doublet_max_iterations=args.doublet_max_iterations,

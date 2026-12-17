@@ -9,7 +9,7 @@ from dataclasses import dataclass
 
 # =============================================================================
 # X-ray Wavelengths (Angstroms)
-# Reference: Bearden (1967), Rev. Mod. Phys. 39, 78-124, Table V, p.9
+# Reference: Bearden (1967), Rev. Mod. Phys. 39, 78-124, Table V
 # =============================================================================
 
 # Cu Kα1: K-L_III transition
@@ -52,7 +52,7 @@ class ScherrerConstants:
 
     """
 
-    # Sphere: K_w = 0.8290 (L&W Table 1, p.107, Line 846)
+    # Sphere: K_w = 0.8290 (L&W Table 1, p.107)
     spherical: float = 0.829
 
     # Generic cubic habit: approximation for mixed orientations
@@ -97,11 +97,11 @@ def get_jcpds_data(material: str = "Cu") -> dict[tuple[int, int, int], dict]:
 # Commonly used in XRD crystallite size analysis
 #
 # Lower limit rationale:
-#   Below ~2 nm, peak broadening approaches instrumental resolution limits
-#   Scherrer equation becomes less reliable due to:
-#   - Instrumental broadening dominates the signal
-#   - Quantum size effects may alter crystal structure
-#   - Surface relaxation becomes significant
+#   Below ~2 nm the peaks are several degrees wide (instrumental broadening is
+#   negligible there); the Scherrer equation becomes less reliable because:
+#   - Neighbouring peaks overlap and merge with the background
+#   - A crystallite of a few unit cells no longer gives a Bragg peak of the
+#     bulk lattice (surface relaxation, structural changes)
 #
 # Upper limit rationale:
 #   Above ~200 nm, crystallite size broadening becomes negligible
@@ -116,15 +116,15 @@ MAX_RELIABLE_SIZE = 200.0  # nm, maximum reliable crystallite size
 # FWHM quality threshold
 # EMPIRICAL THRESHOLD - Quality control for peak broadening measurements
 #
-# Rationale: Ratio of (sample FWHM) / (instrumental FWHM)
-#   If ratio < 1.2, sample broadening is too small relative to instrumental broadening
-#   Results become unreliable due to uncertainty propagation
-#   sqrt(β_sample² - β_inst²) becomes numerically unstable when β_sample ≈ β_inst
+# Rationale: Ratio of (observed FWHM) / (instrumental FWHM), as checked in
+#   ScherrerCalculator. If ratio < 1.2, the sample broadening is small compared
+#   with the instrument's and the subtraction amplifies errors:
+#   sqrt(β_obs² - β_inst²) is very sensitive to both widths when β_obs ≈ β_inst
 #
 # Reference: Commonly used threshold in Rietveld refinement and XRD analysis
 #            Young (1993), "The Rietveld Method" (general guidance)
 MIN_BROADENING_RATIO = (
-    1.2  # Minimum sample/instrumental FWHM ratio for reliable analysis
+    1.2  # Minimum observed/instrumental FWHM ratio for reliable analysis
 )
 
 # Fit quality thresholds

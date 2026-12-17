@@ -1,6 +1,10 @@
 # =============================================================================
 # XRD-Analysis Configuration File
 # XRD crystallite size analysis
+#
+# `xrd-analysis analyze` reads the keys marked [used]. The others are reference
+# values for documentation and the Python API; changing them does not change
+# the analysis.
 # =============================================================================
 
 # -----------------------------------------------------------------------------
@@ -11,11 +15,12 @@
 #       J. Appl. Cryst. 11, 102-113.
 # -----------------------------------------------------------------------------
 physical_constants:
-  wavelength: 1.540562         # Cu Ka1 (Bearden 1967, Table V, p.9)
-  wavelength_ka2: 1.544390     # Cu Ka2 (Bearden 1967, Table V, p.9)
-  ka2_ratio: 0.5               # I(Ka2) / I(Ka1) (Burger-Dorgelo rule)
+  wavelength: 1.540562         # [used] Cu Ka1 (Bearden 1967, Table V)
+  wavelength_ka2: 1.544390     # Cu Ka2 (Bearden 1967, Table V); the fit uses the constant in core/constants.py
+  ka2_ratio: 0.5               # I(Ka2) / I(Ka1) (Burger-Dorgelo rule); same
   
-  # Scherrer constant K_w for FWHM definition
+  # Scherrer constant K_w for FWHM definition (reference only: analyze uses the
+  # direction-dependent cube values of L&W 1978, see core/copper_crystal.py)
   scherrer_k:
     spherical: 0.829           # L&W 1978, p.107, K_w for sphere
     cubic: 0.94                # Warren (1969), general cubic approximation
@@ -28,9 +33,11 @@ physical_constants:
 instrument:
   # FWHM²_inst = U·tan²θ + V·tanθ + W
   caglioti:
-    U: null                    # To be calibrated (deg²)
-    V: null                    # To be calibrated (deg²)
-    W: null                    # To be calibrated (deg²)
+    U: null                    # [used] To be calibrated (deg²)
+    V: null                    # [used] To be calibrated (deg²)
+    W: null                    # [used] To be calibrated (deg²)
+    # While these are null and no --calibration is given, analyze uses the
+    # placeholder U = 0, V = 0, W = 0.003 deg² and prints a warning.
   
   # Standard reference materials
   standard: "NIST SRM 660c"    # LaB6
@@ -41,18 +48,20 @@ instrument:
 preprocessing:
   # Savitzky-Golay Smoothing
   smoothing:
-    enable: true
+    enable: true               # [used] widens peaks a few % (see README)
     method: "savgol"
-    window_size: 11            # Must be odd (5-15 recommended)
-    poly_order: 3              # Polynomial order (2-3 recommended)
+    window_size: 11            # [used] Must be odd (5-15 recommended)
+    poly_order: 3              # [used] Polynomial order (2-3 recommended)
   
   # Background Subtraction
   background:
-    enable: true
-    method: "chebyshev"        # Options: "chebyshev", "sonneveld_visser"
-    poly_degree: 5             # For Chebyshev method
+    enable: true               # [used]
+    method: "chebyshev"        # [used] Options: "chebyshev", "snip", "als", "sonneveld_visser"
+    poly_degree: 5             # [used] For Chebyshev method
   
   # Kα2 Stripping (Rachinger Correction)
+  # [used] but has no effect while the Ka doublet fit is on (it models Ka2 itself;
+  # stripping first would remove Ka2 twice)
   kalpha_strip:
     enable: true
     method: "rachinger"
@@ -61,30 +70,31 @@ preprocessing:
 # Peak Fitting Parameters
 # -----------------------------------------------------------------------------
 fitting:
-  function: "true_voigt_doublet"  # Primary workflow: true_voigt_doublet (fallback: pseudo_voigt)
+  function: "true_voigt_doublet"  # The fit always is: true Voigt Ka doublet (fallbacks: single profile, half maximum)
   optimizer: "levenberg_marquardt"
   
   # Optimization settings
-  max_iterations: 1000
+  max_iterations: 1000         # [used] doublet fit iterations
   tolerance: 1.0e-8
   
-  # Peak detection
+  # Peak detection: analyze looks for each Cu peak in a window around its
+  # reference position
   peak_detection:
     method: "second_derivative"
-    min_height: 100            # Minimum peak intensity
+    min_height: 100            # [used] Minimum peak intensity (counts)
     min_distance: 0.5          # Minimum distance between peaks (deg)
 
 # -----------------------------------------------------------------------------
 # Validation & Error Analysis
 # -----------------------------------------------------------------------------
 validation:
-  # Instrumental broadening correction threshold
-  # When β_obs < threshold × β_inst, result is flagged as unreliable
+  # Instrumental broadening correction threshold (fixed at 1.2 in
+  # core/constants.py): when β_obs < 1.2 × β_inst, the result is flagged UNRELIABLE
   min_broadening_ratio: 1.2
 
   # Goodness of fit thresholds
   max_rwp: 10.0                # Maximum acceptable R_wp (%)
-  min_r_squared: 0.95          # Minimum acceptable R² for peak fits
+  min_r_squared: 0.95          # [used] Minimum acceptable R² for peak fits
 
   # Physical size limits (nm)
   size_limits:

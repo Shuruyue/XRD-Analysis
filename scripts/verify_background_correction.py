@@ -1,11 +1,17 @@
 #!/usr/bin/env python3
-"""Verify background-correction behavior on one XRD scan.
+"""Background-correction diagnostics for one XRD scan.
 
-Reports basic quantitative diagnostics:
+Runs the preprocessing that `xrd-analysis analyze` uses by default (smoothing,
+Chebyshev background; no Kα2 stripping, because the doublet fit models Kα2) and
+reports:
 - mean raw intensity
 - mean estimated background
 - mean corrected intensity
 - background/raw mean ratio
+- points clipped to zero after the subtraction
+
+There is no pass/fail criterion: the numbers are for inspection. The exit code
+is non-zero only when the file cannot be read or no background was estimated.
 """
 
 from __future__ import annotations
@@ -26,7 +32,7 @@ from xrd_analysis.preprocessing.pipeline import PreprocessingPipeline
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Verify background-correction quality on one scan."
+        description="Background-correction diagnostics for one scan (no pass/fail)."
     )
     parser.add_argument("input", type=Path, help="XRD data file (.txt)")
     args = parser.parse_args()
@@ -39,7 +45,7 @@ def main() -> int:
     pipeline = PreprocessingPipeline(
         enable_smoothing=True,
         enable_background=True,
-        enable_kalpha_strip=True,
+        enable_kalpha_strip=False,  # as in analyze: the doublet fit models Kα2
     )
     pre = pipeline.run(two_theta, intensity)
 
@@ -58,9 +64,9 @@ def main() -> int:
     print(f"Mean background intensity: {bg_mean:.3f}")
     print(f"Background/raw mean ratio: {ratio:.4f}")
 
-    negative_after = int(np.sum(pre.intensity < 0))
-    print(f"Negative points after correction: {negative_after}")
-    print("PASS: background correction executed.")
+    clipped = int(np.sum(pre.intensity <= 0))
+    print(f"Points at or below zero after correction: {clipped} of {len(two_theta)}")
+    print("Done (diagnostics only, no pass/fail criterion).")
     return 0
 
 

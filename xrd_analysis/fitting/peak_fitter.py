@@ -26,8 +26,6 @@ def fit_peak_with_diagnosis(
 ) -> dict:
     """Fit a single peak using Kα doublet model and return detailed diagnosis info.
 
-    Kα.
-
     Returns dict with:
         - success: bool
         - center: fitted Kα₁ peak center
@@ -149,7 +147,9 @@ def fit_peak_with_diagnosis(
                 use_doublet = False
 
         if not use_doublet or not result["success"]:
-            # True Voigt (Faddeeva) fit with a polynomial background
+            # True Voigt (Faddeeva) fit with a polynomial background.
+            # This is a single profile: when the data contain a Kα1 + Kα2 pair, its
+            # width includes the Kα2 splitting (result["method"] says which fit ran).
             from scipy.optimize import least_squares
 
             # Estimate polynomial background (quadratic)
@@ -244,38 +244,42 @@ def fit_peak_with_diagnosis(
                 popt = best_opt_result.x
                 fitted = enhanced_tv_model(theta_range, *popt)
 
-                # Convert to FWHM/Eta
-                from xrd_analysis.fitting.pseudo_voigt import TrueVoigt
+                # Total FWHM and TCH pseudo-Voigt η (not f_L / FWHM, see
+                # tch_fwhm_eta_from_voigt)
+                from xrd_analysis.fitting.pseudo_voigt import (
+                    tch_fwhm_eta_from_voigt,
+                    tch_fwhm_eta_uncertainty,
+                )
 
-                fwhm_tot = TrueVoigt.fwhm_from_params(popt[2], popt[3])
-                eta_eff = (2 * popt[3]) / fwhm_tot if fwhm_tot > 0 else 0.5
+                fwhm_tot, eta_eff = tch_fwhm_eta_from_voigt(popt[2], popt[3])
 
-                # Errors
-                fwhm_err = 0.0001
+                # Standard errors; NaN when they cannot be computed
+                center_err = fwhm_err = eta_err = float("nan")
                 try:
                     J = best_opt_result.jac
-                    residuals = int_range - fitted
-                    ss_res = np.sum(residuals**2)
                     dof = len(int_range) - len(popt)
-                    variance = ss_res / dof if dof > 0 else 0
+                    # The residuals are weighted (divided by sqrt(I)), so the
+                    # variance factor is the reduced chi-square of those residuals
+                    variance = 2.0 * best_opt_result.cost / dof if dof > 0 else np.nan
 
-                    if J is not None:
-                        JTJ = J.T @ J
-                        pcov = np.linalg.pinv(JTJ) * variance
-                        perr = np.sqrt(np.diag(pcov))
-                        fwhm_err = perr[2] * 2.35 + perr[3] * 2.0  # Approx
+                    if J is not None and np.isfinite(variance):
+                        pcov = np.linalg.pinv(J.T @ J) * variance
+                        center_err = float(np.sqrt(pcov[0, 0]))
+                        fwhm_err, eta_err = tch_fwhm_eta_uncertainty(
+                            popt[2], popt[3], pcov[2:4, 2:4]
+                        )
                 except (ValueError, np.linalg.LinAlgError):
                     pass
 
                 # Update result
                 result["success"] = True
                 result["center"] = popt[0]
-                result["center_err"] = 0.001  # Default small
+                result["center_err"] = center_err
                 result["amplitude"] = popt[1]
                 result["fwhm"] = fwhm_tot
                 result["fwhm_err"] = fwhm_err
                 result["eta"] = eta_eff
-                result["eta_err"] = 0.01
+                result["eta_err"] = eta_err
                 result["r_squared"] = best_r2
                 result["method"] = "true-voigt-enhanced"
                 result["fitted_curve"] = fitted

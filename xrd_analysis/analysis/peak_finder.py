@@ -30,12 +30,15 @@ class PeakData:
     intensity: float
     fwhm: float
     area: float = 0.0
-    eta: float = 0.5  # Pseudo-Voigt mixing parameter (0=Gaussian, 1=Lorentzian)
-    # Fitting metadata (optional)
-    r_squared: float = 0.0
-    fit_method: str = ""  # "doublet", "pseudo_voigt", "simple"
-    fwhm_error: float = 0.0
-    center_error: float = 0.0
+    eta: float = 0.5  # TCH pseudo-Voigt mixing parameter (0=Gaussian, 1=Lorentzian)
+    # Fitting metadata (NaN / "" when not available)
+    r_squared: float = float("nan")
+    # Which fit produced the width: "doublet-true-voigt" (Kα1 + Kα2 modelled),
+    # "true-voigt-enhanced" or "pseudo_voigt" (single profile: the width includes the
+    # Kα2 splitting), "half_max" (no fit converged; width read off the data, eta NaN)
+    fit_method: str = ""
+    fwhm_error: float = float("nan")
+    center_error: float = float("nan")
 
 
 def _estimate_fwhm_simple(
@@ -61,8 +64,11 @@ def _fit_peak_pseudo_voigt(
     peak_theta: float,
     peak_int: float,
     initial_fwhm: float,
-) -> tuple[bool, float, float, float, float, float]:
-    """Try Pseudo-Voigt fitting. Returns (success, theta, intensity, fwhm, eta, area)."""
+) -> tuple[bool, float, float, float, float, float, float]:
+    """Try Pseudo-Voigt fitting.
+
+    Returns (success, theta, intensity, fwhm, eta, area, r_squared).
+    """
     try:
         optimizer = LMOptimizer(max_iterations=500, tolerance=1e-6)
 
@@ -94,11 +100,12 @@ def _fit_peak_pseudo_voigt(
                 fit_result.params.fwhm,
                 fit_result.params.eta,
                 area,
+                fit_result.r_squared,
             )
     except (ValueError, RuntimeError, np.linalg.LinAlgError):
         pass
 
-    return False, peak_theta, peak_int, initial_fwhm, 0.5, 0.0
+    return False, peak_theta, peak_int, initial_fwhm, float("nan"), 0.0, float("nan")
 
 
 def _calculate_peak_area_simple(
@@ -119,6 +126,7 @@ def find_peak_in_range(
     use_doublet_fitting: bool = True,
     doublet_max_iterations: int = 20000,
     min_fit_r_squared: float = 0.80,
+    min_intensity: float = 50.0,
 ) -> PeakData | None:
     """Find peak near expected position using Kα doublet fitting.
 
@@ -130,6 +138,8 @@ def find_peak_in_range(
         use_doublet_fitting: If True, use DoubletFitter (recommended)
         doublet_max_iterations: Max iterations for doublet optimizer
         min_fit_r_squared: Minimum accepted fit R²
+        min_intensity: Highest point in the window below which no peak is
+            reported (counts)
 
     Returns:
         PeakData with fitted parameters (Kα₁ only), or None if no peak found
@@ -148,7 +158,7 @@ def find_peak_in_range(
     peak_theta = theta_range[idx_max]
     peak_int = int_range[idx_max]
 
-    if peak_int < 50:
+    if peak_int < min_intensity:
         return None
 
     # Estimate initial FWHM
@@ -177,7 +187,7 @@ def find_peak_in_range(
                 area = calculate_pv_area(
                     fit_result["amplitude"],
                     fit_result["fwhm"],
-                    fit_result.get("eta", 0.5),
+                    fit_result["eta"],
                 )
                 return PeakData(
                     hkl=(0, 0, 0),
@@ -185,28 +195,36 @@ def find_peak_in_range(
                     intensity=fit_result["amplitude"],
                     fwhm=fit_result["fwhm"],
                     area=area,
-                    eta=fit_result.get("eta", 0.5),
+                    eta=fit_result["eta"],
+                    r_squared=fit_result["r_squared"],
+                    fit_method=fit_result.get("method", ""),
+                    fwhm_error=fit_result.get("fwhm_err", float("nan")),
+                    center_error=fit_result.get("center_err", float("nan")),
                 )
         except (ValueError, RuntimeError, ImportError):
             logger.debug(
                 "Doublet fitting failed for center=%.2f, using fallback", center
             )
 
-    # Fallback: simple Pseudo-Voigt fitting
-    success, peak_theta, peak_int, fwhm, eta, area = _fit_peak_pseudo_voigt(
+    # Fallback: single pseudo-Voigt profile (no Kα2 term, so with a Kα1 + Kα2 pair
+    # the width includes the splitting; fit_method records it)
+    success, fit_theta, fit_int, fwhm, eta, area, r_squared = _fit_peak_pseudo_voigt(
         theta_range, int_range, peak_theta, peak_int, initial_fwhm
     )
     if success:
         return PeakData(
             hkl=(0, 0, 0),
-            two_theta=peak_theta,
-            intensity=peak_int,
+            two_theta=fit_theta,
+            intensity=fit_int,
             fwhm=fwhm,
             area=area,
             eta=eta,
+            r_squared=r_squared,
+            fit_method="pseudo_voigt",
         )
 
-    # Final fallback: simple method
+    # Final fallback: width read off the data at half maximum (floored at 0.1°),
+    # area by trapezoidal integration; no profile shape, so eta is NaN
     fwhm = max(initial_fwhm, 0.05)
     area = _calculate_peak_area_simple(theta_range, int_range)
 
@@ -216,5 +234,6 @@ def find_peak_in_range(
         intensity=peak_int,
         fwhm=fwhm,
         area=area,
-        eta=0.5,  # Default to intermediate
+        eta=float("nan"),
+        fit_method="half_max",
     )

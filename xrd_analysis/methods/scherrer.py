@@ -23,7 +23,10 @@ from xrd_analysis.core.constants import (
 )
 from xrd_analysis.core.copper_crystal import get_k_for_hkl
 from xrd_analysis.fitting.hkl_assignment import assign_hkl
-from xrd_analysis.fitting.pseudo_voigt import tch_components_from_eta
+from xrd_analysis.fitting.pseudo_voigt import (
+    tch_components_from_eta,
+    tch_fwhm_from_components,
+)
 
 # =============================================================================
 # Constants
@@ -284,6 +287,36 @@ class ScherrerCalculator:
                     fwhm_instrumental, eta_inst
                 )
 
+                # 2b. A fitted Gaussian part narrower than the instrument's is not
+                # physical (convolution only adds Gaussian width). It happens when the
+                # fit puts the instrument's Gaussian width into the Lorentzian part,
+                # typically for weak or noisy peaks whose η runs to 1. Clipping the
+                # Gaussian difference to zero would then leave the whole instrument
+                # width in the sample width. Keep the measured FWHM, which the fit
+                # determines well, and raise the Gaussian part to the instrument's
+                # (the smallest value consistent with the instrument).
+                # A shortfall of less than 10 % of the instrument's Gaussian width is
+                # within the usual scatter of the fitted G/L split and is corrected
+                # without a flag; a larger one is flagged WARNING.
+                if fG_obs < fG_inst:
+                    fL_projected = self._lorentzian_at_fixed_fwhm(
+                        fwhm_observed, fG_inst
+                    )
+                    if fL_projected is not None:
+                        if fG_obs < 0.9 * fG_inst:
+                            warnings.append(
+                                f"fitted Gaussian width {fG_obs:.4f}° < instrument "
+                                f"{fG_inst:.4f}°; Gaussian part set to the instrument "
+                                "width at the measured FWHM"
+                            )
+                            if validity_flag == ValidityFlag.VALID:
+                                validity_flag = ValidityFlag.WARNING
+                        fG_obs, fL_obs = fG_inst, fL_projected
+                    else:
+                        # Observed FWHM not wider than the instrument's Gaussian part:
+                        # no sample broadening can be resolved (NaN below)
+                        fG_obs, fL_obs = fG_inst, fL_inst
+
                 # 3. Component Subtraction
                 # Lorentzian: Linear subtraction
                 fL_sample = fL_obs - fL_inst
@@ -386,6 +419,27 @@ class ScherrerCalculator:
 
         """
         return tch_components_from_eta(fwhm, eta)
+
+    @staticmethod
+    def _lorentzian_at_fixed_fwhm(fwhm: float, fwhm_gaussian: float) -> float | None:
+        """Lorentzian FWHM f_L with TCH(f_G, f_L) = fwhm for a given Gaussian FWHM.
+
+        Returns None when fwhm is not larger than fwhm_gaussian (no solution with
+        f_L >= 0). The TCH width increases monotonically with f_L, so bisection on
+        [0, fwhm] converges.
+        """
+        if fwhm <= fwhm_gaussian:
+            return None
+        lo, hi = 0.0, fwhm
+        for _ in range(100):
+            mid = 0.5 * (lo + hi)
+            if tch_fwhm_from_components(fwhm_gaussian, mid) < fwhm:
+                lo = mid
+            else:
+                hi = mid
+            if hi - lo < 1e-14 * fwhm:
+                break
+        return 0.5 * (lo + hi)
 
     def _calculate_caglioti(self, two_theta: float) -> float:
         """Calculate instrumental FWHM using Caglioti equation.

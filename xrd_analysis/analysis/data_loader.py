@@ -80,16 +80,14 @@ def parse_filename(filepath: str) -> dict[str, Any]:
     if conc_match:
         result["concentration_ml"] = float(conc_match.group(1))
 
-    # Extract time (e.g., "2h", "0h_15min", "24h")
-    time_hours = 0
-    hour_match = re.search(r"(\d+)h", name)
-    if hour_match:
-        time_hours = int(hour_match.group(1))
-
+    # Extract time (e.g., "2h", "1.5h", "0h_15min", "24h"); None when the name has none,
+    # so an unlabelled file is not taken for an as-deposited (0 h) sample
+    hour_match = re.search(r"(\d+(?:\.\d+)?)h", name)
     min_match = re.search(r"(\d+)min", name)
-    if min_match:
-        time_hours += int(min_match.group(1)) / 60
-
-    result["time_hours"] = time_hours
+    if hour_match or min_match:
+        time_hours = float(hour_match.group(1)) if hour_match else 0.0
+        if min_match:
+            time_hours += int(min_match.group(1)) / 60
+        result["time_hours"] = time_hours
 
     return result
