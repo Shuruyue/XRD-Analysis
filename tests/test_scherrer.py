@@ -218,19 +218,31 @@ class TestUnresolvedBroadening:
         assert result.validity_flag == ValidityFlag.UNRELIABLE
         assert not result.is_reliable
 
-    def test_voigt_gives_nan_when_no_component_exceeds_instrument(self):
+    @pytest.mark.parametrize("fwhm_obs", [0.05, 0.08])  # as above
+    @pytest.mark.parametrize("eta_obs", [0.0, 0.2, 0.5, 1.0])
+    @pytest.mark.parametrize("eta_inst", [0.0, 0.5, 0.9])
+    def test_voigt_gives_nan_whatever_the_split(self, fwhm_obs, eta_obs, eta_inst):
+        """The total width decides, also when one of the G/L parts is wider."""
         calc = ScherrerCalculator()
         result = calc.calculate(
             43.32,
-            0.05,
+            fwhm_obs,
             fwhm_instrumental=0.08,
             correction_method="voigt",
-            eta_observed=0.0,
-            eta_instrumental=0.0,
+            eta_observed=eta_obs,
+            eta_instrumental=eta_inst,
         )
         assert math.isnan(result.fwhm_sample)
-        assert math.isnan(result.size_nm)
+        assert math.isnan(result.size_nm) and math.isnan(result.size_angstrom)
         assert result.validity_flag == ValidityFlag.UNRELIABLE
+        assert not result.is_reliable
+
+    @pytest.mark.parametrize("fwhm_obs", [0.05, 0.25])
+    def test_unknown_method_is_an_error_at_any_width(self, fwhm_obs):
+        with pytest.raises(ValueError, match="Unknown correction_method"):
+            ScherrerCalculator().calculate(
+                43.32, fwhm_obs, fwhm_instrumental=0.08, correction_method="cubic"
+            )
 
     def test_average_skips_nan_even_with_unreliable_included(self):
         calc = ScherrerCalculator()
