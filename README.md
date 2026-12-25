@@ -62,7 +62,7 @@ The two patterns in [`examples/`](examples/) are simulated by `scripts/make_exam
 
 - The calibration reproduces the instrument width within 1 % over the LaB6 range (21–76°).
 - The analysis finds all five Cu peaks within 0.002° of their positions and returns **39.0 nm** (36.3–40.8 nm per peak) for the true 40 nm. Over 400 noise realisations of the same pattern the result is 39.6 ± 0.6 nm: the four strong peaks are within 1.5 % of 40 nm, and the weak (222) peak (about 450 counts above background) scatters most (± 2.9 nm) and comes out about 5 % small.
-- Smoothing is off by default. Savitzky–Golay smoothing over 11 points (0.22°) widens these peaks by about 3 % (38.6 ± 0.5 nm over the same 400 patterns with `smoothing: enable: true`).
+- Smoothing is off by default. Savitzky–Golay smoothing over 11 points (0.22°) widens these peaks by about 3 % (38.6 ± 0.5 nm over the same 400 patterns with `smoothing: enable: true`). The bias grows with the crystallite size, because the peaks get narrower: on noise-free patterns of the same kind, smoothing turns 80 nm into 66 nm and 150 nm into 90 nm.
 - Where a fitted Gaussian part comes out narrower than the instrument's, which a convolution cannot produce, the correction sets it to the instrument width (see Instrument correction below). In this example every such shortfall is within the fit's own error, so all five peaks are `VALID`.
 
 `xrd-analysis analyze` writes:

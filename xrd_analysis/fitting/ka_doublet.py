@@ -333,9 +333,16 @@ class DoubletFitter:
         residual_func = make_residual(two_theta, intensity, sigma_weights)
 
         # Define bounds for [center, amp, sigma, gamma, slope, intercept]
-        # sigma, gamma > 0
-        lb = np.array([two_theta.min(), 10, 1e-4, 1e-4, -1e6, -1e6])
-        ub = np.array([two_theta.max(), peak_amp * 3, 2.0, 2.0, 1e6, 1e6])
+        # sigma, gamma > 0. The background line grows with the count level, and so do
+        # its limits: with a fixed 1e6 the starting point of a scan with a background
+        # above about 1e6 counts was out of bounds, and the fit fell back to a single
+        # profile whose width includes the Kα2 splitting
+        slope_max = max(1e6, 10.0 * abs(slope_init))
+        intercept_max = max(1e6, 10.0 * abs(intercept_init))
+        lb = np.array([two_theta.min(), 10, 1e-4, 1e-4, -slope_max, -intercept_max])
+        ub = np.array(
+            [two_theta.max(), peak_amp * 3, 2.0, 2.0, slope_max, intercept_max]
+        )
 
         # Try multiple initial ratios
         for ratio in [0.3, 0.5, 0.7]:
