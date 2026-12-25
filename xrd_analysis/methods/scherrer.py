@@ -263,20 +263,23 @@ class ScherrerCalculator:
                 # to remain consistent with documented examples.
                 method = "voigt" if eta_obs is not None else "quadratic"
 
-            if method == "quadratic":
-                fwhm_sq_diff = fwhm_observed**2 - fwhm_instrumental**2
-                if fwhm_sq_diff <= 0:
-                    # No resolvable sample broadening: report NaN, not a placeholder width
-                    fwhm_sample = float("nan")
-                    validity_flag = ValidityFlag.UNRELIABLE
-                    is_reliable = False
-                    if fwhm_observed < fwhm_instrumental:
-                        warnings.append(
-                            f"FWHM_obs ({fwhm_observed:.4f}°) < FWHM_inst ({fwhm_instrumental:.4f}°)"
-                        )
-                else:
-                    fwhm_sample = float(np.sqrt(fwhm_sq_diff))
-            elif method == "voigt":
+            if method not in ("quadratic", "voigt"):
+                raise ValueError(f"Unknown correction_method: {method}")
+
+            if fwhm_observed <= fwhm_instrumental:
+                # Convolution only adds width, so a peak no wider than the instrument
+                # has no resolvable sample broadening, however its width is split into
+                # G and L parts: report NaN, not a placeholder width
+                fwhm_sample = float("nan")
+                validity_flag = ValidityFlag.UNRELIABLE
+                is_reliable = False
+                if fwhm_observed < fwhm_instrumental:
+                    warnings.append(
+                        f"FWHM_obs ({fwhm_observed:.4f}°) < FWHM_inst ({fwhm_instrumental:.4f}°)"
+                    )
+            elif method == "quadratic":
+                fwhm_sample = float(np.sqrt(fwhm_observed**2 - fwhm_instrumental**2))
+            else:
                 if eta_obs is None:
                     eta_obs = 0.5
                     warnings.append(
@@ -377,8 +380,6 @@ class ScherrerCalculator:
                     fwhm_sample = 0.5346 * fL_sample + np.sqrt(
                         0.2166 * fL_sample**2 + fG_sample**2
                     )
-            else:
-                raise ValueError(f"Unknown correction_method: {method}")
         else:
             # No instrumental correction
             fwhm_sample = fwhm_observed
