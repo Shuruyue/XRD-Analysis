@@ -356,11 +356,12 @@ class XRDAnalysisPipeline:
         The doublet fit gives the Kα1 area. A single profile fitted to data that still
         contain Kα2 spans the Kα1 + Kα2 pair, (1 + R) times the Kα1 area, so it is
         scaled down by that factor. This is close while the pair is unresolved; where
-        it is resolved a single profile covers less of Kα2 (noise-free Cu doublets:
-        scaled area 0 %, −6 % and −16 % off the doublet fit's at 43°, 74° and 95°),
-        against +54 %, +44 % and +29 % unscaled. A half-maximum fallback integrates the
-        whole search window (background residue and neighbouring intensity included);
-        it is left out, as it is left out of the size average.
+        it is resolved a single profile covers less of Kα2. For noise-free Cu patterns
+        of 40 and 100 nm crystallites the scaled pseudo-Voigt area of the five peaks is
+        2-21 % below the doublet fit's; unscaled it would be 19-48 % above. A
+        half-maximum fallback integrates the whole search window (background residue
+        and neighbouring intensity included); it is left out, as it is left out of the
+        size average.
         """
         ka2_in_data = not self.kalpha_strip_active
         areas: dict[tuple[int, int, int], float] = {}

@@ -105,6 +105,34 @@ def test_pipeline_recovers_size_from_noise_free_doublets(tmp_path, size_nm, tole
     assert result.average_size_nm == pytest.approx(size_nm, rel=tolerance)
 
 
+def test_doublet_fit_does_not_depend_on_the_count_level():
+    """A background above 1e6 counts must not push the doublet fit out of its bounds.
+
+    With the background line limited to ±1e6 the fit failed there, and the single-profile
+    fallback gave 28 nm for the 40 nm (200) peak.
+    """
+    from xrd_analysis.analysis.peak_finder import find_peak_in_range
+
+    class NoNoise:
+        def poisson(self, y):
+            return np.asarray(y)
+
+    x = np.round(np.arange(40.0, 100.0 + 0.01, 0.02), 2)
+    y = truth.pattern(
+        x,
+        truth.CU_REFLECTIONS,
+        truth.A_CU,
+        40.0,
+        4000.0,
+        lambda t: 0 * t + 100.0,
+        NoNoise(),
+    )
+    low = find_peak_in_range(x, y.astype(float), 50.448, window=2.0)
+    high = find_peak_in_range(x, y.astype(float) * 1e5, 50.448, window=2.0)
+    assert low.fit_method == high.fit_method == "doublet-true-voigt"
+    assert high.fwhm == pytest.approx(low.fwhm, rel=1e-6)
+
+
 def test_gaussian_part_below_instrument_is_raised_to_it():
     """Fitted f_G < instrument f_G: keep the FWHM, set f_G to the instrument's, WARNING."""
     calc = ScherrerCalculator(caglioti_params=(0.0, 0.0, 0.0))
